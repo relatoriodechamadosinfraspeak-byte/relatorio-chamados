@@ -1,76 +1,232 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="pt-BR">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Relatório de Chamados</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%233f474f'/><rect x='22' y='50' width='12' height='28' fill='%23e8890c'/><rect x='44' y='34' width='12' height='44' fill='%23f5b412'/><rect x='66' y='22' width='12' height='56' fill='%2372b225'/></svg>" />
-  <link rel="stylesheet" href="css/style.css" />
-
-  <!-- bibliotecas gratuitas (carregadas da internet) -->
-  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-
-  <script src="js/config.js"></script>
-  <script src="js/regras.js"></script>
-  <script src="js/parser.js"></script>
-  <script src="js/db.js"></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Organize chamados por situação e serviço e confira sugestões com seu saldo de estoque.">
+  <meta name="theme-color" content="#f3f5f3">
+  <title>Central de Chamados — Operação e Estoque</title>
+  <link rel="preload" href="fonts/plex-regular.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/space-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="assets/style.css?v=20261130-1">
+  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script defer src="config.js"></script>
+  <script defer src="assets/cloud.js?v=20261128-10"></script>
+  <script defer src="assets/xlsx.full.min.js"></script>
+  <script defer src="assets/materials.js?v=20261128-2"></script>
+  <script defer src="assets/monthly.js?v=20261128-1"></script>
+  <script defer src="assets/app.js?v=20261130-1"></script>
+  <script defer src="assets/monthly-ui.js?v=20261128-1"></script>
+  <script defer src="assets/users.js?v=20261128-2"></script>
+  <script defer src="assets/types-chart.js?v=20261128-3"></script>
 </head>
-<body>
-  <!-- LOGIN -->
-  <section id="telaLogin" class="tela-login oculto">
-    <form class="cartao" id="formLogin">
-      <img src="img/logo.png" alt="RedeMob Consórcio" class="logo-login" />
-      <h1 id="loginTitulo">Relatório de Chamados</h1>
-      <div class="mudo centro">Entre com seu usuário e senha.</div>
-      <label for="loginUsuario">Usuário</label>
-      <div class="campo-usuario">
-        <input type="text" id="loginUsuario" required autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="ex.: marcelo.melo" />
+<body class="auth-mode">
+  <header class="topbar">
+    <a class="brand" href="#inicio" aria-label="Central de Chamados, início">
+      <img class="brand-mark" src="assets/rede-mob-simbolo.png" alt="" aria-hidden="true">
+      <span class="brand-copy"><b>Central de Chamados</b></span>
+    </a>
+    <div class="top-meta"><span class="privacy-dot"></span><span>Dados protegidos e sincronizados</span><span class="meta-divider"></span><span id="lastLoaded">Entre para acessar</span></div>
+    <div class="header-actions"><button class="button button-quiet" id="resetButton" type="button" disabled>Limpar visualização</button><button class="button button-quiet" id="changeMyPassword" type="button" hidden>Trocar senha</button><button class="button button-quiet" id="logoutButton" type="button" hidden>Sair</button></div>
+  </header>
+  <nav class="section-nav" aria-label="Navegação do sistema">
+    <a class="nav-link" href="#uploadHeading"><span class="nav-icon">↑</span> Importar dados</a>
+    <button class="nav-link tab-trigger is-active" type="button" data-tab="dashboard" aria-pressed="true"><span class="nav-icon">▦</span> Dashboard</button>
+    <button class="nav-link tab-trigger" type="button" data-tab="review" aria-pressed="false"><span class="nav-icon">☷</span> Revisar chamados</button>
+    <button class="nav-link tab-trigger" type="button" data-tab="ready" aria-pressed="false"><span class="nav-icon">✓</span> Prontos para direcionar</button>
+    <button class="nav-link tab-trigger" type="button" data-tab="monthly" aria-pressed="false"><span class="nav-icon">◷</span> Análise mensal</button>
+    <button class="nav-link tab-trigger" type="button" data-tab="inventory" aria-pressed="false"><span class="nav-icon">▤</span> Estoque</button>
+    <button class="nav-link tab-trigger" type="button" data-tab="users" aria-pressed="false" id="usersTabButton" hidden><span class="nav-icon">👤</span> Usuários</button>
+  </nav>
+
+  <main id="inicio">
+    <section id="authPanel" class="auth-panel" aria-labelledby="authHeading">
+      <div class="login-brand">
+        <img class="login-logo" src="assets/rede-mob-logo.png" alt="RedeMob Consórcio">
       </div>
-      <label for="loginSenha">Senha</label>
-      <div class="campo-senha">
-        <input type="password" id="loginSenha" required autocomplete="current-password" />
-        <button type="button" class="olho" id="olhoSenha" aria-label="Mostrar senha" title="Mostrar senha">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/><line class="risco" x1="3" y1="3" x2="21" y2="21" style="display:none"/></svg>
-        </button>
+      <h1 id="authHeading">Controle de Chamados</h1>
+      <p class="login-subtitle">Operação e estoque</p>
+      <form id="loginForm" class="login-form">
+        <label for="loginEmail">Usuário</label>
+        <input id="loginEmail" type="text" placeholder="nome.sobrenome" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+        <label for="loginPassword">Senha</label>
+        <div class="password-wrap"><input id="loginPassword" type="password" placeholder="Digite sua senha" autocomplete="current-password" required><button type="button" id="togglePassword" class="password-toggle" aria-label="Mostrar senha" title="Mostrar senha"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.2 12s3.5-6 9.8-6 9.8 6 9.8 6-3.5 6-9.8 6-9.8-6-9.8-6Z"/><circle cx="12" cy="12" r="2.8"/></svg></button></div>
+        <button class="button login-submit" id="loginButton" type="submit">Entrar</button>
+        <span id="authMessage" role="status" aria-live="polite">Entre com seu usuário e senha.</span>
+      </form>
+      <form id="changePasswordForm" class="login-form" hidden>
+        <p id="changePasswordIntro" class="change-intro"></p>
+        <input type="text" autocomplete="username" hidden aria-hidden="true">
+        <label for="newPassword">Nova senha</label>
+        <input id="newPassword" type="password" autocomplete="new-password" minlength="8" required placeholder="Mínimo 8 caracteres, letras e números">
+        <label for="confirmPassword">Confirme a nova senha</label>
+        <input id="confirmPassword" type="password" autocomplete="new-password" minlength="8" required placeholder="Digite a mesma senha">
+        <button class="button login-submit" id="savePasswordButton" type="submit">Salvar nova senha</button>
+        <button class="button button-quiet" id="cancelChangePassword" type="button" hidden>Cancelar</button>
+        <span id="changePasswordMessage" role="status" aria-live="polite"></span>
+      </form>
+    </section>
+    <div id="appContent" hidden>
+    <section class="upload-section" aria-labelledby="uploadHeading">
+      <div class="section-head"><div><div class="eyebrow"><span class="eyebrow-index">01</span> ENTRADA</div><h2 id="uploadHeading">Carregue suas planilhas</h2></div><span class="section-side-note">Os registros importados serão salvos no Supabase</span></div>
+      <div class="upload-grid">
+        <label class="upload-card" for="callsFile">
+          <input id="callsFile" type="file" accept=".xlsx,.xls,.xlsm">
+          <span class="upload-symbol" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 16V4m0 0L7 9m5-5 5 5M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg></span>
+          <span class="upload-text"><b>1. Planilha de chamados</b><small>Selecione a exportação Excel que deseja analisar</small><span class="file-name" id="callsName">Nenhum arquivo selecionado</span></span>
+          <span class="upload-arrow" aria-hidden="true">↗</span>
+        </label>
+        <label class="upload-card stock-upload" for="stockFile">
+          <input id="stockFile" type="file" accept=".xlsx,.xls,.xlsm">
+          <span class="upload-symbol" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3.5 7.5 12 3l8.5 4.5V17L12 21l-8.5-4zM3.5 7.5 12 12m0 9V12m8.5-4.5L12 12"/></svg></span>
+          <span class="upload-text"><b>2. Saldo de estoque</b><small>Catálogo com código, descrição e saldo disponível</small><span class="file-name" id="stockName">Nenhum arquivo selecionado</span></span>
+          <span class="upload-arrow" aria-hidden="true">↗</span>
+        </label>
       </div>
-      <div id="loginErro" class="aviso erro oculto"></div>
-      <button class="primario" type="submit">Entrar</button>
+      <div class="upload-foot"><span id="loadMessage" role="status" aria-live="polite">Carregue a planilha de chamados; o estoque é opcional, mas necessário para sugestões de materiais.</span><button class="button button-primary" id="analyzeButton" type="button" disabled><span>Organizar chamados</span><span aria-hidden="true">→</span></button></div>
+    </section>
+
+    <section id="results" class="results hidden" aria-label="Resultados dos chamados">
+      <div class="section-head results-title"><div><div class="eyebrow"><span class="eyebrow-index">02</span> VISÃO GERAL</div><h2>Fila de trabalho <span id="totalPill" class="total-pill">0 chamados</span></h2></div><div class="results-actions"><label class="button button-download stock-update-button" for="stockUpdateFile" id="stockUpdateLabel" title="Enviar a planilha nova de saldo do estoque">Atualizar estoque (planilha) <span aria-hidden="true">↑</span></label><input id="stockUpdateFile" type="file" accept=".xlsx,.xls,.xlsm" hidden><button class="button button-download" id="exportButton" type="button">Baixar CSV organizado <span aria-hidden="true">↓</span></button></div></div>
+      <div class="tab-panel" data-panel="dashboard">
+      <div class="metric-grid" id="metrics"></div>
+      <section class="dashboard-hero" aria-label="Indicadores de desempenho">
+        <div class="hero-main"><span class="eyebrow hero-eyebrow">REDE DE OPERAÇÃO <i></i> RESUMO EXECUTIVO</span><h3>Visibilidade clara.<br><em>Atendimento em foco.</em></h3><p id="heroContext">Acompanhe o ritmo dos chamados e identifique as frentes que pedem atenção.</p><div class="hero-stat-row"><div><strong id="heroOpen">0</strong><span>na fila ativa</span></div><div><strong id="heroCategories">0</strong><span>frentes de serviço</span></div><div><strong id="heroCompletion">0%</strong><span>encerrados</span></div></div></div>
+        <div class="hero-side"><div class="hero-orbit" aria-hidden="true"><span></span><i></i><b></b></div><div class="hero-priority"><span>PRIORIDADE EM ABERTO</span><strong id="heroPriority">0</strong><small>chamados urgentes / alta prioridade</small></div><div class="hero-accent">Operação <b>·</b> Infraestrutura <b>·</b> Estoque</div></div>
+      </section>
+      <section class="panel review-summary-panel">
+        <div class="panel-heading"><div><span class="eyebrow">TRIAGEM DE MATERIAIS</span><h3>Chamados que precisam de revisão</h3><p class="summary-subtitle">Chamados ativos ainda sem material confirmado. Selecione um tipo para abrir a fila.</p></div><button class="button button-primary summary-open-review" type="button" data-go-review="true">Abrir revisões <span aria-hidden="true">→</span></button></div>
+        <div class="review-summary-total" hidden><strong id="reviewTotal">0</strong><span>chamados aguardando avaliação</span></div>
+        <div class="review-category-list" id="reviewCategoryList" hidden></div>
+        <div class="types-chart" data-chart="review"></div>
+      </section>
+      <div class="analytics-grid">
+        <section class="panel trend-panel"><div class="panel-heading"><div><span class="eyebrow">01 / EVOLUÇÃO</span><h3>Volume mensal de chamados</h3></div><span class="chart-key"><i></i> Chamados recebidos</span></div><div id="monthChart" class="chart-content"></div></section>
+        <section class="panel sla-panel"><div class="panel-heading"><div><span class="eyebrow">02 / NÍVEL DE SERVIÇO</span><h3>Cumprimento de SLA</h3></div><span class="sla-scope" id="slaScope">—</span></div><div class="sla-layout"><div class="sla-gauge" id="slaGauge" role="img"><div><strong id="slaPercent">0%</strong><span>cumpridos</span></div></div><div class="sla-legend"><div><i class="sla-dot good"></i><span>Cumprido</span><strong id="slaCompliant">0</strong></div><div><i class="sla-dot alert"></i><span>Não cumprido</span><strong id="slaBreach">0</strong></div><div><i class="sla-dot neutral"></i><span>Sem SLA</span><strong id="slaNone">0</strong></div></div></div><p class="sla-foot">Percentual calculado somente entre os chamados com SLA aplicável.</p></section>
+      </div>
+      <div class="overview-grid">
+        <section class="panel category-panel">
+          <div class="panel-heading"><div><span class="eyebrow">03 / SERVIÇO</span><h3>Chamados por tipo</h3></div><span class="panel-caption">Clique num tipo para abrir a fila</span></div>
+          <div class="category-list" id="categoryList" hidden></div>
+          <div class="types-chart" data-chart="all"></div>
+        </section>
+        <section class="panel pause-panel">
+          <div class="panel-heading"><div><span class="eyebrow">04 / PAUSADOS</span><h3>Motivo da pausa</h3></div><span class="panel-caption" id="pauseTotal">—</span></div>
+          <div class="pause-list" id="pauseList"></div>
+          <p class="pause-footnote">Pausas de compras, assistência, pintura, jardinagem e garantia ficam destacadas para acompanhamento.</p>
+        </section>
+      </div>
+
+      </div>
+      <div class="tab-panel hidden" data-panel="review">
+      <section class="workbench panel" id="callsWorkbench">
+        <div class="workbench-heading"><div><span class="eyebrow">05 / DETALHAMENTO</span><h3>Chamados para revisar</h3></div><div class="result-actions"><div class="search-box"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/></svg><label class="sr-only" for="searchInput">Buscar chamados</label><input id="searchInput" type="search" placeholder="Buscar chamado, local, texto…"></div></div></div>
+        <div class="filter-row">
+          <label>Situação<select id="statusFilter"><option value="Todos">Todas as situações</option><option value="Abertos">Abertos</option><option value="Em curso">Em curso</option><option value="Pausados">Pausados</option><option value="Fechados">Fechados</option></select></label>
+          <label>Tipo de serviço<select id="categoryFilter"><option value="Todos">Todos os tipos</option></select></label>
+          <label>Fila de pausa<select id="pauseFilter"><option value="Todos">Todas as filas de pausa</option></select></label>
+          <button class="text-button" id="clearFilters" type="button">Limpar filtros</button>
+        </div>
+        <div id="focusBar" class="focus-bar" role="status" aria-live="polite" hidden></div>
+        <div class="table-summary"><span id="showingCount">0 chamados</span><span class="legend"><i></i> Correspondência textual; confirme o item antes de liberar</span></div>
+        <div class="table-wrap"><table><thead><tr><th>Chamado / local</th><th>Situação</th><th>Serviço</th><th>Demanda e próxima ação</th><th>Material identificado no estoque</th><th>Fila de pausa</th><th>Revisão</th></tr></thead><tbody id="callsTable"></tbody></table></div>
+        <div class="pagination"><button class="button button-quiet" id="prevPage" type="button">← Anterior</button><span id="pageLabel">Página 1</span><button class="button button-quiet" id="nextPage" type="button">Próxima →</button></div>
+      </section>
+
+      </div>
+      <div class="tab-panel hidden" data-panel="ready">
+        <section class="workbench panel ready-workbench">
+          <div class="workbench-heading"><div><span class="eyebrow">ATENDIMENTO · TRIAGEM CONCLUÍDA</span><h3>Chamados prontos para direcionar</h3><p class="summary-subtitle">Material confirmado pela equipe. Esta etapa não reserva saldo nem encaminha o chamado automaticamente.</p></div><div class="ready-count" id="readyCount">0 chamados prontos</div></div>
+          <div class="inventory-note"><span aria-hidden="true">i</span><span>Confirme o estoque físico antes do direcionamento. Alterações ou novas importações de chamados não apagam as avaliações salvas.</span></div>
+          <div class="inventory-controls"><label class="search-box"><span class="sr-only">Buscar chamados prontos</span><input id="readySearch" type="search" placeholder="Buscar por chamado, local ou descrição…"></label><span id="readyShowing">0 resultados</span></div>
+          <div class="table-wrap"><table class="ready-table"><thead><tr><th>Chamado / local</th><th>Serviço</th><th>Demanda</th><th>Solicitação de compra</th><th>Material validado</th><th>Quantidade</th><th>Saldo informado</th><th></th></tr></thead><tbody id="readyCalls"></tbody></table></div>
+          <div class="pagination"><button class="button button-quiet" id="readyPrev" type="button">← Anterior</button><span id="readyPageLabel">Página 1</span><button class="button button-quiet" id="readyNext" type="button">Próxima →</button></div>
+        </section>
+      </div>
+      <div class="tab-panel hidden" data-panel="monthly">
+      <section class="panel monthly-head">
+        <div class="workbench-heading"><div><span class="eyebrow">07 / ANÁLISE MENSAL</span><h3>Ciclo de vida dos chamados</h3><p class="summary-subtitle">Chamados abertos no mês escolhido: tempo em cada etapa, pausas, o que foi feito e pontos de melhoria.</p></div><div class="monthly-actions"><label>Mês de abertura<select id="monthSelect"></select></label><button class="button button-download" id="monthExport" type="button">Relatório do mês (Excel) <span aria-hidden="true">↓</span></button></div></div>
+        <div id="monthKpis" class="monthly-kpis"></div>
+        <div id="monthInsights" class="monthly-insights"></div>
+      </section>
+      <div class="monthly-grid">
+        <section class="panel"><div class="panel-heading"><div><span class="eyebrow">TEMPO POR ETAPA</span><h3>Onde o chamado espera</h3></div></div><div id="monthStages"></div></section>
+        <section class="panel"><div class="panel-heading"><div><span class="eyebrow">PONTOS DE MELHORIA</span><h3>Ocorrências no mês</h3></div><span class="panel-caption">Clique para filtrar a lista</span></div><div id="monthIssues" class="monthly-issues"></div></section>
+      </div>
+      <div class="monthly-grid">
+        <section class="panel"><div class="panel-heading"><div><span class="eyebrow">SERVIÇO</span><h3>Por tipo de serviço</h3></div></div><div id="monthTypes"></div></section>
+        <section class="panel"><div class="panel-heading"><div><span class="eyebrow">PAUSAS</span><h3>Motivos de pausa</h3></div></div><div id="monthPauses"></div></section>
+      </div>
+      <section class="workbench panel" id="monthListSection">
+        <div class="workbench-heading"><div><span class="eyebrow">CHAMADOS DO MÊS</span><h3>Processo de cada chamado</h3></div><div class="result-actions"><div class="search-box"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/></svg><label class="sr-only" for="monthSearch">Buscar chamado</label><input id="monthSearch" type="search" placeholder="Buscar chamado, local, motivo…"></div></div></div>
+        <div class="filter-row">
+          <label>Tipo de serviço<select id="monthCategory"></select></label>
+          <label>Situação<select id="monthStatus"><option value="">Todos</option><option value="fechados">Fechados</option><option value="abertos">Ainda em aberto</option><option value="pausa">Tiveram pausa</option><option value="alta">Com ponto de atenção alta</option></select></label>
+          <label>Ponto de melhoria<select id="monthIssueFilter"></select></label>
+        </div>
+        <div class="table-meta"><span id="monthShowing"></span></div>
+        <div class="table-wrap"><table><thead><tr><th>Chamado / local</th><th>Serviço</th><th>Aberto em</th><th>Fechado em</th><th>Tempo total</th><th>Etapa mais longa</th><th>Pontos</th><th></th></tr></thead><tbody id="monthCalls"></tbody></table></div>
+        <div class="pagination"><button class="button button-quiet" id="monthPrev" type="button">← Anterior</button><span id="monthPageLabel">Página 1</span><button class="button button-quiet" id="monthNext" type="button">Próxima →</button></div>
+      </section>
+      </div>
+      <div class="tab-panel hidden" data-panel="users">
+      <section class="panel users-panel">
+        <div class="users-head"><div><span class="eyebrow">ADMINISTRAÇÃO</span><h3>Usuários</h3><p class="summary-subtitle">Novos usuários entram com a senha provisória <b>123456</b> e precisam criar uma senha pessoal no primeiro acesso.</p></div>
+          <form id="userCreateForm" class="users-create"><label class="sr-only" for="newUsername">Usuário</label><input id="newUsername" type="text" placeholder="usuário (ex.: nome.sobrenome)" autocomplete="off" autocapitalize="none" spellcheck="false"><label class="sr-only" for="newUserEmail">E-mail</label><input id="newUserEmail" type="email" placeholder="e-mail" autocomplete="off"><button class="button users-create-button" type="submit">+ Criar usuário (Visualização, senha 123456)</button></form>
+        </div>
+        <details class="users-batch"><summary>Criar vários de uma vez</summary><p>Uma linha por usuário, no formato <code>usuario - email</code>.</p><textarea id="usersBatch" rows="6" placeholder="dherci.santos - dherci.santos@redemobconsorcio.com.br"></textarea><button class="button button-primary" id="usersBatchButton" type="button">Criar todos</button></details>
+        <div id="usersMessage" class="users-message" role="status" aria-live="polite" hidden></div>
+        <div class="table-wrap"><table class="users-table"><thead><tr><th>#</th><th>Usuário</th><th>E-mail</th><th>Perfil</th><th>Senha</th><th>Situação</th><th></th></tr></thead><tbody id="usersTable"><tr><td colspan="7" class="empty-row">Carregando…</td></tr></tbody></table></div>
+      </section>
+      </div>
+      <div class="tab-panel hidden" data-panel="inventory">
+      <section class="inventory-section panel" id="inventorySection">
+        <div class="workbench-heading"><div><span class="eyebrow">06 / ALMOXARIFADO</span><h3>Itens importados do estoque</h3></div><div class="inventory-count" id="inventoryCount">Nenhum estoque carregado</div></div>
+        <div class="inventory-note"><span aria-hidden="true">i</span><span>O sistema não deduz o material: só destaca itens com correspondência direta entre palavras da solicitação e a descrição do estoque. Isso não confirma compatibilidade, quantidade nem reserva saldo.</span></div>
+        <div class="inventory-controls"><label class="search-box"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/></svg><span class="sr-only">Buscar material</span><input id="stockSearch" type="search" placeholder="Buscar por código ou descrição…"></label><span class="inventory-right"><label class="page-size">Itens por página<select id="stockPageSize"><option value="50" selected>50</option><option value="100">100</option><option value="200">200</option></select></label><span id="inventoryShowing"></span></span></div>
+        <div class="table-wrap inventory-wrap"><table><thead><tr><th>Código</th><th>Descrição</th><th>Armazém</th><th>Saldo em estoque</th><th>Ações</th></tr></thead><tbody id="stockTable"></tbody></table></div>
+        <div class="pagination"><button class="button button-quiet" id="stockPrev" type="button">← Anterior</button><span id="stockPageLabel">Página 1</span><button class="button button-quiet" id="stockNext" type="button">Próxima →</button></div>
+      </section>
+      </div>
+      <div class="disclaimer"><span class="disclaimer-mark">!</span><p><b>Importante:</b> o sistema não adivinha o material necessário. Ele só destaca materiais quando há correspondência textual direta com o cadastro do estoque; se não identificar, solicite à equipe responsável que informe o material. Confirme tecnicamente o item, o saldo e a quantidade antes do atendimento.</p></div>
+      </div>
+    </section>
+    </div>
+  </main>
+  <footer class="site-footer"><img src="assets/rede-mob-logo-rodape.png" alt="RedeMob Consórcio"><span>Central de Chamados · CIMI – Central Integrada de Manutenção da Infraestrutura</span></footer>
+  <dialog id="processDialog" class="process-dialog" aria-labelledby="processTitle">
+    <div class="dialog-top"><div><span class="eyebrow">PROCESSO DO CHAMADO</span><h2 id="processTitle">Chamado</h2></div><div class="process-top-actions"><button class="button button-download" id="processExport" type="button">Relatório do chamado (Excel) <span aria-hidden="true">↓</span></button><button class="icon-button" id="closeProcess" type="button" aria-label="Fechar">×</button></div></div>
+    <div id="processContent"></div>
+  </dialog>
+  <dialog id="stockDialog" class="stock-dialog" aria-labelledby="stockDialogTitle">
+    <form id="stockForm">
+      <div class="dialog-top"><div><span class="eyebrow">ESTOQUE</span><h2 id="stockDialogTitle">Alterar quantidade</h2></div><button class="icon-button" id="stockDialogClose" type="button" aria-label="Fechar">×</button></div>
+      <div id="stockDialogItem" class="stock-dialog-item"></div>
+      <label id="stockQtyRow" class="stock-field">Nova quantidade (saldo em estoque)<input id="stockQty" type="number" min="0" step="any" inputmode="decimal"></label>
+      <p id="stockDeleteWarn" class="stock-warn" hidden>O item será removido do estoque salvo no sistema. Se ele ainda estiver na planilha de saldo, voltará na próxima importação.</p>
+      <input type="text" autocomplete="username" hidden aria-hidden="true">
+      <label class="stock-field">Sua senha de acesso<input id="stockPassword" type="password" autocomplete="current-password" placeholder="Digite a senha que você usa para entrar"></label>
+      <p id="stockDialogMsg" class="stock-msg" role="status" aria-live="polite"></p>
+      <div class="review-dialog-actions"><button class="button button-quiet" id="stockCancel" type="button">Cancelar</button><button class="button button-primary" id="stockConfirm" type="submit">Salvar quantidade</button></div>
     </form>
-  </section>
-
-  <!-- SISTEMA -->
-  <section id="telaApp" class="oculto">
-    <header class="topo">
-      <img src="img/logo.png" alt="RedeMob Consórcio" class="logo" />
-      <div class="marca">
-        <h1 id="tituloSistema">Relatório de Chamados</h1>
-        <span id="subtituloSistema"></span>
-      </div>
-      <span id="seloModo" class="selo-modo oculto" title="Sem Supabase configurado: os dados ficam só neste navegador">MODO LOCAL</span>
-      <label class="oculto" for="selMes">Mês</label>
-      <select id="selMes" title="Mês de referência"></select>
-      <span class="usuario" id="nomeUsuario"></span>
-      <button id="btnImprimir" title="Imprimir ou salvar em PDF">🖨 Imprimir</button>
-      <button id="btnSair">Sair</button>
-    </header>
-    <nav class="abas" id="abas">
-      <button data-aba="painel" class="ativa">Painel</button>
-      <button data-aba="locais">Chamados por Local</button>
-      <button data-aba="sla">SLA</button>
-      <button data-aba="tipos">Tipos de Serviço</button>
-      <button data-aba="producao">Produtividade</button>
-      <button data-aba="evolucao">Evolução</button>
-      <button data-aba="chamados">Lista de Chamados</button>
-      <button data-aba="semanal">📅 Relatório Semanal</button>
-      <button data-aba="importar">⬆ Importar Planilha</button>
-    </nav>
-    <main id="conteudo"></main>
-  </section>
-
-  <div id="modal" class="fundo-modal oculto"><div class="modal" id="modalCorpo"></div></div>
-
-  <script src="js/app.js"></script>
+  </dialog>
+  <dialog id="reviewDialog" class="review-dialog" aria-labelledby="reviewTitle">
+    <div class="dialog-top"><div><span class="eyebrow">AVALIAÇÃO DE MATERIAL</span><h2 id="reviewTitle">Revisar chamado</h2></div><button class="icon-button" id="closeReviewDialog" type="button" aria-label="Fechar avaliação">×</button></div>
+    <div id="reviewCallSummary" class="review-call-summary"></div>
+    <section class="material-picker">
+      <div class="picker-heading"><div><span class="eyebrow">01 / MATERIAL</span><h3>Confirme o item correto no estoque</h3></div><span class="picker-hint">Sugestões conforme o tipo de serviço</span></div>
+      <label class="material-search-label" for="materialSearch">Pesquisar no estoque para escolher ou corrigir</label>
+      <input id="materialSearch" class="material-search" type="search" placeholder="Digite código ou descrição do material…" autocomplete="off">
+      <div id="materialChoices" class="material-choices" role="listbox" aria-label="Materiais do estoque"></div>
+      <div id="selectedMaterial" class="selected-material empty-selection">Nenhum material selecionado. Pesquise no estoque e escolha o item correto.</div>
+    </section>
+    <div class="review-form-grid">
+      <label>Quantidade necessária<input id="reviewQuantity" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="Ex.: 2"></label>
+      <label>Observação da avaliação<input id="reviewNote" type="text" maxlength="500" placeholder="Ex.: item conferido no almoxarifado"></label>
+    </div>
+    <p id="reviewSaveMessage" class="review-save-message" role="status" aria-live="polite"></p>
+    <div class="review-dialog-actions"><button id="savePendingReview" class="button button-quiet" type="button">Salvar como pendente / sem material</button><button id="saveReadyReview" class="button button-primary" type="button">Confirmar material e liberar</button></div>
+  </dialog>
+  <dialog id="detailDialog" aria-labelledby="detailTitle"><div class="dialog-top"><div><span class="eyebrow">FICHA DO CHAMADO</span><h2 id="detailTitle">Detalhes</h2></div><button class="icon-button" id="closeDialog" aria-label="Fechar detalhes">×</button></div><div id="detailContent" class="detail-content"></div></dialog>
 </body>
 </html>
