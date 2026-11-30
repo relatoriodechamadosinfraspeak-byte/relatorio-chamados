@@ -157,6 +157,12 @@
       const txt = ehPct ? fmtPct(Math.abs(d)).replace("%", " p.p.") : fmt(Math.abs(d));
       return `<div class="var"><span class="${bom ? "sobe" : "desce"}">${d > 0 ? "▲" : "▼"} ${txt}</span> vs ${curtoMes(ant.ano, ant.mes)}</div>`;
     };
+    let detPend = "";
+    if (m.origem === "dados") {
+      const est = {}; (await chamadosDe(m.ano, m.mes)).forEach((c) => { if (Parser.norm(c.estado) !== "FECHADO") est[c.estado || "—"] = (est[c.estado || "—"] || 0) + 1; });
+      const ks = Object.entries(est).sort((a, b) => b[1] - a[1]);
+      if (ks.length > 1) detPend = `<div class="var">${ks.map(([k, v]) => `${esc(k)}: ${fmt(v)}`).join(" · ")}</div>`;
+    }
     const kpi = (rot, val, varh, dest) => `<div class="kpi ${dest ? "destaque" : ""}"><div class="rot">${rot}</div><div class="val">${val}</div>${varh || ""}</div>`;
     const pa = pctAtend(m), ps = pctSla(m);
     conteudo.innerHTML = `
@@ -165,7 +171,7 @@
       <div class="kpis">
         ${kpi("Chamados abertos", fmt(m.abertos), variacao(m.abertos, ant && ant.abertos), true)}
         ${kpi("Atendidos (fechados)", fmt(m.atendidos), variacao(m.atendidos, ant && ant.atendidos))}
-        ${kpi("Pendentes (em resolução)", fmt(m.pendentes), variacao(m.pendentes, ant && ant.pendentes, true))}
+        ${kpi("Pendentes (não fechados)", fmt(m.pendentes), variacao(m.pendentes, ant && ant.pendentes, true) + detPend)}
         ${kpi("% Atendimento", fmtPct(pa), variacao(pa, ant && pctAtend(ant), false, true), true)}
         ${kpi("SLA cumprido", fmt(m.sla_ok), variacao(m.sla_ok, ant && ant.sla_ok))}
         ${kpi("SLA não cumprido", fmt(m.sla_not), variacao(m.sla_not, ant && ant.sla_not, true))}
@@ -480,23 +486,83 @@
 
   async function rImportar() {
     const envios = await DB.listarEnvios().catch(() => []);
+    const hoje = new Date();
+    const optMes = MESES.map((n, i) => `<option value="${i + 1}">${n}</option>`).join("");
+    const slot = (id, titulo, desc) => `
+      <label class="slot" id="slot_${id}"><input type="file" accept=".xlsx,.xlsm,.xls,.csv" class="oculto" data-slot="${id}" />
+        <div class="slot-tit">${titulo}</div><div class="mudo slot-desc">${desc}</div>
+        <div class="slot-status mudo">Clique ou arraste o arquivo</div></label>`;
     conteudo.innerHTML = `<div class="cabecalho-pag"><h2>Importar planilha</h2></div>
       <div class="cartao">
-        <label class="soltar" id="soltar"><input type="file" id="arq" accept=".xlsx,.xlsm,.xls" class="oculto" />
-          <div class="grande">📄 Clique aqui ou arraste a planilha</div>
-          <div class="mudo">Relatório de Chamados (.xlsx). O sistema lê as abas MANUTENÇÂO &lt;MÊS&gt;, DADOS, DADOS SLA NOT, DADOS - TIPO DE SERVIÇO e PROD. MANUTENÇÃO.</div>
-        </label>
+        <div class="modos">
+          <button class="modo ativa" data-modo="cheia">📘 Planilha cheia</button>
+          <button class="modo" data-modo="partes">🧩 Planilha a planilha (separadas)</button>
+        </div>
+        <div id="modoCheia">
+          <label class="soltar" id="soltar"><input type="file" id="arq" accept=".xlsx,.xlsm,.xls" class="oculto" />
+            <div class="grande">📄 Clique aqui ou arraste a planilha</div>
+            <div class="mudo">Aceita a <b>planilha original</b> exportada do sistema de chamados ("Chamados criados no intervalo selecionado")
+            <br>ou o <b>Relatório de Chamados completo</b> (abas MANUTENÇÂO &lt;MÊS&gt;, DADOS, DADOS SLA NOT, DADOS - TIPO DE SERVIÇO e PROD. MANUTENÇÃO).</div>
+          </label>
+        </div>
+        <div id="modoPartes" class="oculto">
+          <div class="filtros"><b>Mês de referência:</b>
+            <select id="ptMes">${optMes}</select>
+            <input type="number" id="ptAno" min="2000" max="2100" style="width:110px" />
+            <span class="mudo">Envie só as planilhas que quiser — o que já estiver gravado no mês é aproveitado.</span></div>
+          <div class="slots">
+            ${slot("dados", "DADOS", "Tipo · Edifício · Estado · Resolução")}
+            ${slot("sla", "DADOS SLA NOT", "SLA Cumprido · Tipo · Edifício · Estado · Resolução")}
+            ${slot("tipo", "DADOS - TIPO DE SERVIÇO", "Tipo · Edifício · Estado · Resolução")}
+            ${slot("prod", "PROD. MANUTENÇÃO", "Coluna “Fechado por” (ou a aba de produtividade já pronta)")}
+          </div>
+          <div style="margin-top:12px;display:flex;gap:10px"><button class="primario" id="ptAnalisar" disabled>Conferir antes de gravar</button><button id="ptLimpar">Limpar</button></div>
+        </div>
         <div id="previa"></div>
       </div>
       <div class="grade g2" style="margin-top:18px">
         <div class="cartao"><h3>Meses gravados</h3><div class="sub">"Dados" = calculado chamado a chamado · "Resumo" = totais lidos da aba do mês</div><div id="tabMeses"></div></div>
         <div class="cartao"><h3>Últimos envios</h3><div class="sub">${DB.modo === "online" ? "A planilha original fica guardada e pode ser baixada" : "No modo local o arquivo original não é guardado"}</div><div id="tabEnvios"></div></div>
       </div>`;
-    const zona = $("#soltar"), inp = $("#arq");
-    inp.onchange = () => inp.files[0] && previa(inp.files[0]);
-    ["dragover", "dragenter"].forEach((ev) => zona.addEventListener(ev, (e) => { e.preventDefault(); zona.classList.add("sobre"); }));
-    ["dragleave", "drop"].forEach((ev) => zona.addEventListener(ev, (e) => { e.preventDefault(); zona.classList.remove("sobre"); }));
-    zona.addEventListener("drop", (e) => e.dataTransfer.files[0] && previa(e.dataTransfer.files[0]));
+
+    // troca de modo
+    document.querySelectorAll(".modo").forEach((b) => b.addEventListener("click", () => {
+      document.querySelectorAll(".modo").forEach((x) => x.classList.toggle("ativa", x === b));
+      $("#modoCheia").classList.toggle("oculto", b.dataset.modo !== "cheia");
+      $("#modoPartes").classList.toggle("oculto", b.dataset.modo !== "partes");
+      $("#previa").innerHTML = "";
+    }));
+    const soltavel = (zona, aoReceber) => {
+      ["dragover", "dragenter"].forEach((ev) => zona.addEventListener(ev, (e) => { e.preventDefault(); zona.classList.add("sobre"); }));
+      ["dragleave", "drop"].forEach((ev) => zona.addEventListener(ev, (e) => { e.preventDefault(); zona.classList.remove("sobre"); }));
+      zona.addEventListener("drop", (e) => e.dataTransfer.files[0] && aoReceber(e.dataTransfer.files[0]));
+    };
+    // planilha cheia
+    const inp = $("#arq");
+    inp.onchange = () => inp.files[0] && previaCheia(inp.files[0]);
+    soltavel($("#soltar"), previaCheia);
+
+    // planilha a planilha
+    const ult = S.sel || { ano: hoje.getFullYear(), mes: hoje.getMonth() + 1 };
+    $("#ptMes").value = hoje.getMonth() + 1; $("#ptAno").value = hoje.getFullYear();
+    if (S.sel && chave(S.sel.ano, S.sel.mes) > chave(hoje.getFullYear(), hoje.getMonth() + 1)) { $("#ptMes").value = ult.mes; $("#ptAno").value = ult.ano; }
+    const arquivos = {};
+    const receber = async (id, file) => {
+      const st = $(`#slot_${id} .slot-status`);
+      st.textContent = "Lendo…";
+      try {
+        arquivos[id] = { file, abas: await lerArquivo(file) };
+        st.innerHTML = `✔ <b>${esc(file.name)}</b>`;
+        $(`#slot_${id}`).classList.add("ok");
+      } catch (e) { st.innerHTML = `<span class="desce">Erro: ${esc(e.message)}</span>`; delete arquivos[id]; }
+      $("#ptAnalisar").disabled = !Object.keys(arquivos).length;
+    };
+    document.querySelectorAll("[data-slot]").forEach((i) => {
+      i.onchange = () => i.files[0] && receber(i.dataset.slot, i.files[0]);
+      soltavel(i.closest(".slot"), (f) => receber(i.dataset.slot, f));
+    });
+    $("#ptLimpar").onclick = () => trocarAba("importar");
+    $("#ptAnalisar").onclick = () => previaPartes(arquivos);
 
     const ms = [...S.meses].sort((a, b) => chave(b.ano, b.mes) - chave(a.ano, a.mes));
     tabela($("#tabMeses"), { colunas: [
@@ -522,79 +588,129 @@
     }));
   }
 
-  async function previa(file) {
+  /* ---------- prévia: planilha cheia ---------- */
+  async function previaCheia(file) {
     const box = $("#previa");
     box.innerHTML = `<div class="aviso info">Lendo <b>${esc(file.name)}</b>…</div>`;
-    let r;
-    try { r = Parser.analisar(await lerArquivo(file), { arquivo: file.name }); }
+    let abas;
+    try { abas = await lerArquivo(file); }
     catch (e) { console.error(e); box.innerHTML = `<div class="aviso erro">Não consegui ler a planilha: ${esc(e.message)}</div>`; return; }
+    const analisar = async (ano, mes) => Parser.analisarArquivo(abas, { arquivo: file.name, ano, mes });
+    let r;
+    try { r = await analisar(); } catch (e) { console.error(e); box.innerHTML = `<div class="aviso erro">Não consegui ler a planilha: ${esc(e.message)}</div>`; return; }
     if (!r.meses.length && !r.producao.length) { box.innerHTML = `<div class="aviso erro">Não encontrei nenhuma aba reconhecida nesta planilha.</div>`; return; }
-    const existe = (a, m) => S.meses.find((x) => x.ano === a && x.mes === m);
-    const prodExiste = (a, m) => S.producao.some((p) => p.ano === a && p.mes === m);
-
-    const desenhar = () => {
-      const ano = r.ano;
-      r.meses.forEach((m) => (m.ano = ano));
-      box.innerHTML = `
-        <h3 style="margin-top:20px">Conferência antes de gravar</h3>
-        <div class="filtros" style="margin-top:10px"><label><b>Ano de referência das abas mensais:</b> <input type="number" id="pvAno" value="${ano}" min="2000" max="2100" style="width:110px" /></label>
-          <span class="mudo">(lido do nome do arquivo — corrija se precisar)</span></div>
-        ${r.avisos.map((a) => `<div class="aviso alerta">⚠ ${esc(a)}</div>`).join("")}
-        <div class="tabela-wrap" style="max-height:none"><table><thead><tr><th></th><th>Mês</th><th>Origem</th><th class="num">Abertos</th><th class="num">Atendidos</th><th class="num">% SLA</th><th>Situação</th></tr></thead><tbody>
-        ${r.meses.map((m, i) => {
-          const ex = existe(m.ano, m.mes), atual = m.origem === "dados";
-          const marcado = atual || !ex || (ex && ex.origem !== "dados");
-          const confer = atual ? (m.conferencia.diferencas.length ? `<span class="selo ruim">${m.conferencia.diferencas.length} diferença(s) com a aba ${esc(m.aba)}</span>` : `<span class="selo bom">✔ confere com a aba ${esc(m.aba)}</span>`) : "";
-          return `<tr><td><input type="checkbox" data-m="${i}" ${marcado ? "checked" : ""} /></td>
-            <td><b>${nomeMes(m.ano, m.mes)}</b></td>
-            <td>${atual ? `<span class="selo info">Dados · ${fmt(m.chamados.length)} chamados</span>` : `<span class="selo neutro">Resumo (${esc(m.aba)})</span>`}</td>
-            <td class="num">${fmt(m.totais.abertos)}</td><td class="num">${fmt(m.totais.atendidos)}</td><td class="num">${fmtPct(pctSla(m.totais))}</td>
-            <td>${ex ? `<span class="selo ${ex.origem === "dados" && !atual ? "neutro" : "info"}">já existe — ${marcado ? "será substituído" : "manter o atual"}</span>` : '<span class="selo bom">novo</span>'} ${confer}</td></tr>`;
-        }).join("")}
-        </tbody></table></div>
-        ${r.meses.filter((m) => m.conferencia && m.conferencia.diferencas.length).map((m) => `<details style="margin-top:8px"><summary>Ver diferenças de ${nomeMes(m.ano, m.mes)}</summary><div class="tabela-wrap"><table><thead><tr><th>Local</th><th>Campo</th><th class="num">Planilha</th><th class="num">Sistema</th></tr></thead><tbody>${m.conferencia.diferencas.map((d) => `<tr><td>${esc(d.local)}</td><td>${esc(d.campo)}</td><td class="num">${fmt(d.planilha)}</td><td class="num">${fmt(d.sistema)}</td></tr>`).join("")}</tbody></table></div><div class="mudo">O sistema conta a partir das abas DADOS usando as regras de js/regras.js.</div></details>`).join("")}
-        ${r.producao.length ? `<h3 style="margin-top:18px">Produtividade (PROD. MANUTENÇÃO)</h3>
-          <div class="filtros" style="margin-top:8px">${r.producao.map((p, i) => `<label style="border:1px solid var(--borda);border-radius:8px;padding:6px 10px"><input type="checkbox" data-p="${i}" ${prodExiste(p.ano, p.mes) ? "" : "checked"} /> ${curtoMes(p.ano, p.mes)} <span class="mudo">(${p.itens.length})</span>${prodExiste(p.ano, p.mes) ? ' <span class="selo neutro">já existe</span>' : ""}</label>`).join("")}</div>
-          <div class="mudo">Meses já gravados ficam desmarcados; marque para atualizar.</div>` : ""}
-        <div style="margin-top:18px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-          <button class="primario" id="btnGravar">✔ Gravar no sistema</button><button id="btnCancelar">Cancelar</button>
-          <span id="statusGravar" class="mudo"></span></div>
-        <div class="progresso oculto" id="barra"><div></div></div>`;
-      $("#pvAno").onchange = (e) => { r.ano = +e.target.value || r.ano; desenhar(); };
-      $("#btnCancelar").onclick = () => { box.innerHTML = ""; $("#arq").value = ""; };
-      $("#btnGravar").onclick = () => gravar(file, r);
-    };
-    desenhar();
+    mostrarPrevia(r, [file], analisar);
   }
 
-  async function gravar(file, r) {
+  /* ---------- prévia: planilha a planilha ---------- */
+  async function previaPartes(arquivos) {
+    const box = $("#previa");
+    box.innerHTML = `<div class="aviso info">Conferindo…</div>`;
+    const analisar = async (ano, mes) => {
+      ano = ano || +$("#ptAno").value; mes = mes || +$("#ptMes").value;
+      $("#ptAno").value = ano; $("#ptMes").value = mes;
+      const existentes = await DB.obterChamados(ano, mes).catch(() => []);
+      const r = Parser.analisarPartes(arquivos, { ano, mes, existentes });
+      r.arquivo = Object.values(arquivos).map((a) => a.file.name).join(" + ");
+      return r;
+    };
+    try {
+      const r = await analisar();
+      Object.entries(r.info).forEach(([id, inf]) => {
+        $(`#slot_${id} .slot-status`).innerHTML = inf.erro ? `<span class="desce">⚠ ${esc(inf.erro)}</span>` : `✔ ${esc(inf.texto)} <span class="mudo">(aba ${esc(inf.aba)})</span>`;
+      });
+      if (!r.meses.length && !r.producao.length) { box.innerHTML = `<div class="aviso erro">Nada para gravar — confira os arquivos enviados.</div>`; return; }
+      mostrarPrevia(r, Object.values(arquivos).map((a) => a.file), analisar);
+    } catch (e) { console.error(e); box.innerHTML = `<div class="aviso erro">Erro ao conferir: ${esc(e.message)}</div>`; }
+  }
+
+  /* ---------- tabela de conferência (comum aos dois modos) ---------- */
+  function mostrarPrevia(r, arquivos, reanalisar) {
+    const box = $("#previa");
+    const existe = (a, m) => S.meses.find((x) => x.ano === a && x.mes === m);
+    const prodExiste = (a, m) => S.producao.some((p) => p.ano === a && p.mes === m);
+    const mesUnico = r.tipo !== "relatorio";
+    const optMes = MESES.map((n, i) => `<option value="${i + 1}" ${i + 1 === r.mes ? "selected" : ""}>${n}</option>`).join("");
+    const estados = r.estados && Object.keys(r.estados).length ? Object.entries(r.estados).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${esc(k)}: <b>${fmt(v)}</b>`).join(" · ") : "";
+    const excl = (r.producao || []).flatMap((p) => Object.entries(p.excluidos || {}));
+    const tituloTipo = { exportacao: "Planilha original do sistema de chamados", relatorio: "Relatório de Chamados completo", partes: "Planilhas separadas" }[r.tipo] || "";
+    box.innerHTML = `
+      <h3 style="margin-top:20px">Conferência antes de gravar <span class="selo info">${tituloTipo}</span></h3>
+      <div class="filtros" style="margin-top:10px">
+        ${mesUnico
+          ? `<b>Mês de referência:</b> <select id="pvMes">${optMes}</select> <input type="number" id="pvAno" value="${r.ano}" min="2000" max="2100" style="width:110px" />
+             <span class="mudo">${r.sugestao ? "(sugerido pela data de reporte — corrija se precisar)" : ""}</span>`
+          : `<label><b>Ano de referência das abas mensais:</b> <input type="number" id="pvAno" value="${r.ano}" min="2000" max="2100" style="width:110px" /></label>
+             <span class="mudo">(lido do nome do arquivo — corrija se precisar)</span>`}
+      </div>
+      ${r.avisos.map((a) => `<div class="aviso alerta">⚠ ${esc(a)}</div>`).join("")}
+      ${estados ? `<div class="aviso info">Situação dos chamados — ${estados}. <span class="mudo">Pendentes = tudo que não está Fechado.</span></div>` : ""}
+      ${r.meses.length ? `<div class="tabela-wrap" style="max-height:none"><table><thead><tr><th></th><th>Mês</th><th>Origem</th><th class="num">Abertos</th><th class="num">Atendidos</th><th class="num">Pendentes</th><th class="num">% SLA</th><th>Situação</th></tr></thead><tbody>
+      ${r.meses.map((m, i) => {
+        const ex = existe(m.ano, m.mes), atual = m.origem === "dados";
+        const marcado = atual || !ex || (ex && ex.origem !== "dados");
+        const confer = atual && m.conferencia ? (m.conferencia.diferencas.length ? `<span class="selo ruim">${m.conferencia.diferencas.length} diferença(s) com a aba ${esc(m.aba)}</span>` : `<span class="selo bom">✔ confere com a aba ${esc(m.aba)}</span>`) : "";
+        return `<tr><td><input type="checkbox" data-m="${i}" ${marcado ? "checked" : ""} /></td>
+          <td><b>${nomeMes(m.ano, m.mes)}</b></td>
+          <td>${atual ? `<span class="selo info">Dados · ${fmt(m.chamados.length)} chamados</span>` : `<span class="selo neutro">Resumo (${esc(m.aba)})</span>`}</td>
+          <td class="num">${fmt(m.totais.abertos)}</td><td class="num">${fmt(m.totais.atendidos)}</td><td class="num">${fmt(m.totais.pendentes)}</td><td class="num">${fmtPct(pctSla(m.totais))}</td>
+          <td>${ex ? `<span class="selo ${ex.origem === "dados" && !atual ? "neutro" : "info"}">já existe — ${marcado ? "será substituído" : "manter o atual"}</span>` : '<span class="selo bom">novo</span>'} ${confer}</td></tr>`;
+      }).join("")}
+      </tbody></table></div>` : ""}
+      ${r.meses.filter((m) => m.conferencia && m.conferencia.diferencas.length).map((m) => `<details style="margin-top:8px"><summary>Ver diferenças de ${nomeMes(m.ano, m.mes)}</summary><div class="tabela-wrap"><table><thead><tr><th>Local</th><th>Campo</th><th class="num">Planilha</th><th class="num">Sistema</th></tr></thead><tbody>${m.conferencia.diferencas.map((d) => `<tr><td>${esc(d.local)}</td><td>${esc(d.campo)}</td><td class="num">${fmt(d.planilha)}</td><td class="num">${fmt(d.sistema)}</td></tr>`).join("")}</tbody></table></div></details>`).join("")}
+      ${r.producao.length ? `<h3 style="margin-top:18px">Produtividade (PROD. MANUTENÇÃO)</h3>
+        ${r.producao.length === 1 ? `<div class="tabela-wrap" style="max-height:320px;margin-top:8px"><table><thead><tr><th><input type="checkbox" data-p="0" checked /></th><th>Colaborador — ${curtoMes(r.producao[0].ano, r.producao[0].mes)}</th><th class="num">Chamados fechados</th></tr></thead><tbody>
+            ${r.producao[0].itens.map((i) => `<tr><td></td><td>${esc(i.colaborador)}</td><td class="num">${fmt(i.quantidade)}</td></tr>`).join("") || '<tr><td></td><td colspan="2" class="mudo">Nenhum colaborador.</td></tr>'}
+            </tbody></table></div>${prodExiste(r.producao[0].ano, r.producao[0].mes) ? '<div class="mudo">Já existe produtividade neste mês — será substituída (desmarque para manter).</div>' : ""}`
+          : `<div class="filtros" style="margin-top:8px">${r.producao.map((p, i) => `<label style="border:1px solid var(--borda);border-radius:8px;padding:6px 10px"><input type="checkbox" data-p="${i}" ${prodExiste(p.ano, p.mes) ? "" : "checked"} /> ${curtoMes(p.ano, p.mes)} <span class="mudo">(${p.itens.length})</span>${prodExiste(p.ano, p.mes) ? ' <span class="selo neutro">já existe</span>' : ""}</label>`).join("")}</div>
+             <div class="mudo">Meses já gravados ficam desmarcados; marque para atualizar.</div>`}
+        ${excl.length ? `<div class="mudo" style="margin-top:6px">Não contados na produtividade: ${excl.map(([n, q]) => `${esc(n)} (${fmt(q)})`).join(", ")}.</div>` : ""}` : ""}
+      <div style="margin-top:18px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        <button class="primario" id="btnGravar">✔ Gravar no sistema</button><button id="btnCancelar">Cancelar</button>
+        <span id="statusGravar" class="mudo"></span></div>
+      <div class="progresso oculto" id="barra"><div></div></div>`;
+    const refazer = async () => {
+      const ano = +$("#pvAno").value || r.ano, mes = $("#pvMes") ? +$("#pvMes").value : null;
+      if (r.tipo === "relatorio") { r.ano = ano; r.meses.forEach((m) => (m.ano = ano)); return mostrarPrevia(r, arquivos, reanalisar); }
+      mostrarPrevia(await reanalisar(ano, mes), arquivos, reanalisar);
+    };
+    $("#pvAno").onchange = refazer;
+    if ($("#pvMes")) $("#pvMes").onchange = refazer;
+    $("#btnCancelar").onclick = () => trocarAba("importar");
+    $("#btnGravar").onclick = () => gravar(arquivos, r);
+  }
+
+  async function gravar(arquivos, r) {
     const selM = [...document.querySelectorAll("[data-m]:checked")].map((c) => r.meses[+c.dataset.m]);
     const selP = [...document.querySelectorAll("[data-p]:checked")].map((c) => r.producao[+c.dataset.p]);
-    if (!selM.length && !selP.length) { alert("Marque pelo menos um mês para gravar."); return; }
+    if (!selM.length && !selP.length) { alert("Marque pelo menos um item para gravar."); return; }
     const btn = $("#btnGravar"), st = $("#statusGravar"), barra = $("#barra");
     btn.disabled = true; barra.classList.remove("oculto");
-    const total = selM.length + selP.length + 2; let feito = 0;
+    const total = selM.length + selP.length + arquivos.length + 1; let feito = 0;
     const passo = (txt) => { feito++; st.textContent = txt; barra.firstElementChild.style.width = Math.round((feito / total) * 100) + "%"; };
     const usuario = S.usuario ? usuarioCurto(S.usuario.email) : "";
+    const nomeArq = arquivos.map((f) => f.name).join(" + ");
     try {
-      let caminho = null;
-      try { caminho = await DB.guardarArquivo(file); } catch (e) { console.warn("Arquivo original não guardado:", e); }
-      passo("Arquivo recebido…");
-      for (const m of selM) { await DB.salvarMes(m, { arquivo: file.name, usuario }); passo(`Gravado ${nomeMes(m.ano, m.mes)}…`); }
+      const caminhos = [];
+      for (const f of arquivos) {
+        try { const c = await DB.guardarArquivo(f); if (c) caminhos.push(c); } catch (e) { console.warn("Arquivo original não guardado:", e); }
+        passo("Arquivo recebido…");
+      }
+      for (const m of selM) { await DB.salvarMes(m, { arquivo: nomeArq, usuario }); passo(`Gravado ${nomeMes(m.ano, m.mes)}…`); }
       for (const p of selP) { await DB.salvarProducao(p); passo(`Produtividade ${curtoMes(p.ano, p.mes)}…`); }
       const resumo = [
         selM.filter((m) => m.origem === "dados").map((m) => `${curtoMes(m.ano, m.mes)} (dados)`).join(", "),
         selM.filter((m) => m.origem !== "dados").length ? `${selM.filter((m) => m.origem !== "dados").length} mês(es) de resumo` : "",
-        selP.length ? `Produtividade: ${selP.length} mês(es)` : "",
+        selP.length ? `Produtividade: ${selP.length > 3 ? selP.length + " meses" : selP.map((p) => curtoMes(p.ano, p.mes)).join(", ")}` : "",
       ].filter(Boolean).join(" · ");
-      await DB.registrarEnvio({ arquivo: file.name, caminho, resumo, enviado_por: usuario });
+      await DB.registrarEnvio({ arquivo: nomeArq, caminho: caminhos[0] || null, resumo, enviado_por: usuario });
       passo("Concluído!");
       const atual = selM.find((m) => m.origem === "dados") || selM[selM.length - 1];
       await carregar();
-      if (atual) { S.sel = S.meses.find((x) => x.ano === atual.ano && x.mes === atual.mes) || S.sel; $("#selMes").value = `${S.sel.ano}-${S.sel.mes}`; }
+      if (atual) { S.sel = S.meses.find((x) => x.ano === atual.ano && x.mes === atual.mes) || S.sel; if (S.sel) $("#selMes").value = `${S.sel.ano}-${S.sel.mes}`; }
       await trocarAba("importar");
-      $("#previa").innerHTML = `<div class="aviso ok">✔ Planilha gravada: ${esc(resumo)}. <a href="#" id="verPainel">Ver o painel</a></div>`;
-      $("#verPainel").onclick = (e) => { e.preventDefault(); trocarAba("painel"); };
+      $("#previa").innerHTML = `<div class="aviso ok">✔ Gravado: ${esc(resumo)}. <a href="#" id="verPainel">Ver o painel</a></div>`;
+      $("#verPainel").onclick = (e) => { e.preventDefault(); trocarAba(selM.length ? "painel" : "producao"); };
     } catch (e) {
       console.error(e);
       st.innerHTML = `<span class="desce">Erro ao gravar: ${esc(e.message)}</span>`;
@@ -655,6 +771,6 @@
 
   $("#btnSair").onclick = async () => { await DB.sair(); location.reload(); };
 
-  window.__app = { S, trocarAba, previa, carregar };
+  window.__app = { S, trocarAba, previaCheia, carregar };
   iniciar();
 })();

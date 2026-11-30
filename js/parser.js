@@ -379,7 +379,219 @@
     return { ano, arquivo: opcoes.arquivo || "", mesAtual: atual ? atual.mes : null, meses, producao, avisos };
   }
 
-  const api = { analisar, lerResumo, lerProducao, localDoEdificio, tipoServico, localPadrao, norm, MESES_PT };
+  /* ============================================================
+     PLANILHA ORIGINAL (exportação "Chamados criados no intervalo")
+     e ENVIO POR PARTES (DADOS / DADOS SLA NOT / TIPO / PROD)
+     ============================================================ */
+  function excluidos() {
+    const l = (root.CONFIG && root.CONFIG.EXCLUIR_PRODUTIVIDADE) || [];
+    return l.map(norm).filter(Boolean);
+  }
+  const ehExcluido = (nome) => { const n = norm(nome); return excluidos().some((x) => n.includes(x)); };
+
+  // procura o cabeçalho com Tipo + Edifício e descobre as colunas
+  function mapearCabecalho(grid) {
+    for (let r = 0; r < Math.min(grid.length, 15); r++) {
+      const row = (grid[r] || []).map(norm);
+      const iT = row.indexOf("TIPO"), iE = row.indexOf("EDIFICIO");
+      if (iT < 0 || iE < 0) continue;
+      const idx = (...ns) => { for (const n of ns) { const i = row.indexOf(norm(n)); if (i >= 0) return i; } return -1; };
+      let iS = idx("SLA");
+      if (iS < 0 && iT > 0 && /SLA/.test(row[iT - 1] || "")) iS = iT - 1; // aba DADOS SLA NOT: coluna A sem título próprio
+      return { linha: r, tipo: iT, edificio: iE, estado: idx("ESTADO"), resolucao: idx("RESOLUCAO"), sla: iS, fechado: idx("FECHADO POR"), data: idx("DATA DE REPORTE"), id: idx("ID CHAMADO") };
+    }
+    return null;
+  }
+
+  function lerData(v) {
+    if (v == null || v === "") return null;
+    if (typeof v === "number") { const d = new Date(Math.round((v - 25569) * 86400000)); return { ano: d.getUTCFullYear(), mes: d.getUTCMonth() + 1 }; }
+    const s = String(v).trim();
+    let m = s.match(/^(\d{4})-(\d{2})-(\d{2})/); if (m) return { ano: +m[1], mes: +m[2] };
+    m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/); if (m) return { ano: +m[3], mes: +m[2] };
+    return null;
+  }
+
+  function lerLinhas(grid) {
+    const h = mapearCabecalho(grid);
+    if (!h) return null;
+    const g = (row, i) => (i >= 0 ? row[i] : null);
+    const linhas = [];
+    for (let r = h.linha + 1; r < grid.length; r++) {
+      const row = grid[r] || [];
+      if (vazio(row[h.tipo]) && vazio(row[h.edificio])) continue;
+      const fp = g(row, h.fechado);
+      linhas.push({
+        tipo: String(row[h.tipo] || "").trim(),
+        edificio: String(row[h.edificio] || "").trim(),
+        estado: String(g(row, h.estado) || "").trim(),
+        resolucao: String(g(row, h.resolucao) || "").trim(),
+        sla: h.sla >= 0 ? slaPadrao(g(row, h.sla)) : null,
+        fechado_por: vazio(fp) ? "" : String(fp).trim(),
+        data: lerData(g(row, h.data)),
+      });
+    }
+    return { cab: h, linhas };
+  }
+
+  // o que é esta aba?  exportacao | sla | dados | prod
+  function tipoDaAba(nome, aba) {
+    const grid = aba.grid || [];
+    const h = mapearCabecalho(grid);
+    const n = norm(nome);
+    if (h) {
+      if (h.id >= 0 || (h.fechado >= 0 && h.sla >= 0)) return "exportacao";
+      if (h.sla >= 0) return "sla";
+      if (n.includes("TIPO DE SERVICO")) return "tipo";
+      return "dados";
+    }
+    if (lerProducao(grid).length) return "prod";
+    if (acharColuna(grid, "FECHADO POR")) return "prod-lista";
+    return null;
+  }
+
+  function acharColuna(grid, nome) {
+    for (let r = 0; r < Math.min(grid.length, 15); r++) {
+      const c = (grid[r] || []).map(norm).indexOf(norm(nome));
+      if (c >= 0) return { linha: r, col: c };
+    }
+    return null;
+  }
+
+  // produtividade a partir da coluna "Fechado por" (conta 1 por chamado fechado)
+  function producaoDeLista(nomes, ano, mes) {
+    const cont = {}, fora = {};
+    nomes.forEach((n) => {
+      if (vazio(n)) return;
+      const nome = nomeColaborador(n);
+      if (ehExcluido(nome)) { fora[nome] = (fora[nome] || 0) + 1; return; }
+      cont[nome] = (cont[nome] || 0) + 1;
+    });
+    const itens = Object.entries(cont).sort((a, b) => b[1] - a[1]).map(([colaborador, quantidade], i) => ({ colaborador, quantidade, obs: "", ordem: i }));
+    return { ano, mes, itens, excluidos: fora };
+  }
+
+  function mesMaisComum(linhas) {
+    const c = {};
+    linhas.forEach((l) => { if (l.data) { const k = l.data.ano * 100 + l.data.mes; c[k] = (c[k] || 0) + 1; } });
+    const k = Object.keys(c).sort((a, b) => c[b] - c[a])[0];
+    return k ? { ano: Math.floor(k / 100), mes: k % 100, contagem: c } : null;
+  }
+
+  // junta as partes num mês (base = a parte mais completa)
+  function montarMes(partes, ano, mes, existentes) {
+    const avisos = [];
+    const base = partes.exportacao || partes.sla || partes.dados || partes.tipo || null;
+    let linhas = base ? base.map((l) => ({ ...l })) : (existentes || []).map((c) => ({ tipo: c.tipo, edificio: c.edificio, estado: c.estado, resolucao: c.resolucao, sla: c.sla, servicoGuardado: c.servico }));
+    if (!linhas.length) return { mes: null, avisos: ["Nenhuma linha de chamado encontrada."] };
+
+    const mesmaLista = (a, b) => a && b && a.length === b.length && a.filter((x, i) => norm(x.edificio) === norm(b[i].edificio) && norm(x.tipo) === norm(b[i].tipo)).length / a.length > 0.98;
+
+    // SLA: da própria base; senão da aba SLA; senão do que já estava gravado
+    if (!linhas.some((l) => l.sla)) {
+      const fonte = partes.sla || (existentes && existentes.length ? existentes : null);
+      if (fonte && mesmaLista(linhas, fonte)) linhas.forEach((l, i) => (l.sla = fonte[i].sla || ""));
+      else {
+        linhas.forEach((l) => (l.sla = ""));
+        avisos.push(fonte ? "As linhas do SLA não batem com as da aba DADOS (quantidade ou ordem diferente) — o SLA ficou em branco. Envie também a DADOS SLA NOT do mesmo período." : "Sem informação de SLA para este mês — envie também a DADOS SLA NOT.");
+      }
+    }
+    // tipo de serviço: da aba TIPO DE SERVIÇO quando ela bate linha a linha
+    const fonteTipo = partes.tipo && partes.tipo !== base && mesmaLista(linhas, partes.tipo) ? partes.tipo : null;
+    if (partes.tipo && partes.tipo !== base && !fonteTipo) avisos.push("A aba DADOS - TIPO DE SERVIÇO não bate linha a linha com a base; o tipo foi lido da própria base.");
+
+    const chamados = linhas.map((l, i) => ({
+      linha: i + 1, tipo: l.tipo,
+      servico: tipoServico((fonteTipo ? fonteTipo[i] : l).tipo),
+      edificio: l.edificio, local: localDoEdificio(l.edificio),
+      estado: l.estado, resolucao: l.resolucao, sla: l.sla || "",
+    }));
+    const outros = chamados.filter((c) => c.local === "OUTROS");
+    if (outros.length) {
+      const eds = [...new Set(outros.map((c) => c.edificio))];
+      avisos.push(`${outros.length} chamado(s) com edifício sem local definido (aparecem como OUTROS): ${eds.slice(0, 8).join("; ")}${eds.length > 8 ? "…" : ""}. Ajuste em js/regras.js se quiser.`);
+    }
+    const calc = calcular(chamados);
+    if (!chamados.some((c) => c.sla)) {
+      // sem nenhuma informação de SLA: deixa em branco (não conta tudo como "Sem SLA")
+      [calc.totais, ...calc.grupos].forEach((g) => { g.sla_ok = g.sla_not = g.sem_sla = null; });
+    }
+    return { mes: { ano, mes, aba: "", origem: "dados", totais: calc.totais, grupos: calc.grupos, chamados }, avisos };
+  }
+
+  /* Planilha original exportada do sistema de chamados (1 aba com tudo) */
+  function analisarExportacao(abas, opcoes = {}) {
+    const nome = Object.keys(abas).find((n) => tipoDaAba(n, abas[n]) === "exportacao");
+    const lido = lerLinhas(abas[nome].grid);
+    const sug = mesMaisComum(lido.linhas);
+    const ano = opcoes.ano || (sug ? sug.ano : new Date().getFullYear());
+    const mes = opcoes.mes || (sug ? sug.mes : new Date().getMonth() + 1);
+    const r = montarMes({ exportacao: lido.linhas }, ano, mes);
+    const prod = producaoDeLista(lido.linhas.filter((l) => norm(l.estado) === "FECHADO" || l.fechado_por).map((l) => l.fechado_por), ano, mes);
+    const avisos = [...r.avisos];
+    if (sug && Object.keys(sug.contagem).length > 1) {
+      const det = Object.entries(sug.contagem).sort().map(([k, v]) => `${MESES_PT[(k % 100) - 1]}/${Math.floor(k / 100)}: ${v}`).join(" · ");
+      avisos.push(`A planilha tem chamados reportados em mais de um mês (${det}). Todos entram no mês de referência escolhido.`);
+    }
+    return { tipo: "exportacao", ano, mes, sugestao: sug, arquivo: opcoes.arquivo || "", mesAtual: mes, meses: r.mes ? [r.mes] : [], producao: [prod], avisos, estados: contarEstados(r.mes ? r.mes.chamados : []) };
+  }
+
+  /* Envio por partes: cada parte é {nome do arquivo, abas} */
+  function analisarPartes(arquivos, opcoes) {
+    const { ano, mes, existentes } = opcoes;
+    const partes = {}, info = {}, avisos = [];
+    let prodLista = null, prodResumo = null;
+    for (const [slot, arq] of Object.entries(arquivos)) {
+      if (!arq) continue;
+      const nomes = Object.keys(arq.abas);
+      // escolhe a aba certa dentro do arquivo
+      const desejado = { dados: ["dados", "exportacao", "sla"], sla: ["sla", "exportacao"], tipo: ["tipo", "dados", "exportacao", "sla"], prod: ["prod", "prod-lista", "exportacao"] }[slot];
+      let achou = null;
+      for (const t of desejado) { const n = nomes.find((x) => tipoDaAba(x, arq.abas[x]) === t); if (n) { achou = { aba: n, tipo: t }; break; } }
+      if (!achou) { info[slot] = { erro: "Não encontrei as colunas esperadas neste arquivo." }; continue; }
+      const grid = arq.abas[achou.aba].grid;
+      if (slot === "prod") {
+        if (achou.tipo === "prod") { prodResumo = lerProducao(grid); info[slot] = { aba: achou.aba, texto: `${prodResumo.length} mês(es) de produtividade` }; }
+        else {
+          let nomesF;
+          if (achou.tipo === "prod-lista") { const c = acharColuna(grid, "FECHADO POR"); nomesF = grid.slice(c.linha + 1).map((r) => (r || [])[c.col]); }
+          else nomesF = lerLinhas(grid).linhas.map((l) => l.fechado_por);
+          prodLista = producaoDeLista(nomesF, ano, mes);
+          info[slot] = { aba: achou.aba, texto: `${prodLista.itens.length} colaboradores · ${prodLista.itens.reduce((s, i) => s + i.quantidade, 0)} chamados fechados` };
+        }
+        continue;
+      }
+      const lido = lerLinhas(grid);
+      if (slot === "sla" && !lido.linhas.some((l) => l.sla)) { info[slot] = { erro: "Não encontrei a coluna de SLA (SLA Cumprido / Não cumprido / Sem SLA)." }; continue; }
+      partes[slot === "dados" && achou.tipo === "exportacao" ? "exportacao" : slot] = lido.linhas;
+      info[slot] = { aba: achou.aba, texto: `${lido.linhas.length} chamados` };
+    }
+    let mesObj = null;
+    if (partes.exportacao || partes.dados || partes.sla || partes.tipo) {
+      const r = montarMes(partes, ano, mes, existentes);
+      mesObj = r.mes; avisos.push(...r.avisos);
+      if (existentes && existentes.length && !partes.exportacao && !partes.dados && !partes.sla && partes.tipo) avisos.push("Só a aba TIPO DE SERVIÇO foi enviada: ela substitui a lista de chamados do mês.");
+    }
+    const producao = prodResumo ? prodResumo.map((p) => ({ ...p, itens: p.itens.filter((i) => !ehExcluido(i.colaborador)) })) : prodLista ? [prodLista] : [];
+    return { tipo: "partes", ano, mes, mesAtual: mes, meses: mesObj ? [mesObj] : [], producao, avisos, info, estados: contarEstados(mesObj ? mesObj.chamados : []) };
+  }
+
+  function contarEstados(chamados) {
+    const c = {}; chamados.forEach((x) => (c[x.estado || "—"] = (c[x.estado || "—"] || 0) + 1)); return c;
+  }
+
+  // planilha inteira: Relatório completo OU exportação original
+  function analisarArquivo(abas, opcoes = {}) {
+    const nomes = Object.keys(abas);
+    const ehRelatorio = nomes.some((n) => /^MANUTEN/.test(norm(n)) || norm(n) === "DADOS" || norm(n).startsWith("PROD"));
+    if (!ehRelatorio && nomes.some((n) => tipoDaAba(n, abas[n]) === "exportacao")) return analisarExportacao(abas, opcoes);
+    const r = analisar(abas, opcoes);
+    r.tipo = "relatorio";
+    r.producao = r.producao.map((p) => ({ ...p, itens: p.itens.filter((i) => !ehExcluido(i.colaborador)) }));
+    return r;
+  }
+
+  const api = { analisar, analisarArquivo, analisarExportacao, analisarPartes, tipoDaAba, lerResumo, lerProducao, localDoEdificio, tipoServico, localPadrao, norm, MESES_PT };
   root.Parser = api;
   if (typeof module !== "undefined") module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

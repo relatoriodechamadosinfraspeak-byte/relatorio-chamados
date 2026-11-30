@@ -13,6 +13,10 @@ window.CONFIG = {
   // No Supabase, crie os usuários como  marcelo.melo@redemobconsorcio.com.br  (mesmo domínio daqui).
   DOMINIO_LOGIN: "redemobconsorcio.com.br",
 
+  // PRODUTIVIDADE ("Fechado por"): nomes que NÃO entram na contagem.
+  // Basta um pedaço do nome, sem acento (maiúsculas/minúsculas tanto faz).
+  EXCLUIR_PRODUTIVIDADE: ["DHERCI", "EGUIMARCIO", "MARCELO BRUNO", "JOSE AMAURY", "WERLES"],
+
   NOME_SISTEMA: "Relatório de Chamados",
   SUBTITULO: "Manutenção · Infraestrutura de Transportes",
 

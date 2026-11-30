@@ -148,3 +148,15 @@ td.calor { text-align: center; font-variant-numeric: tabular-nums; }
   .cartao, .kpi { box-shadow: none; break-inside: avoid; }
   .tabela-wrap { max-height: none; overflow: visible; }
 }
+
+/* ---------- modos de importação ---------- */
+.modos { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
+.modo { padding: 11px 18px; border-radius: 10px; }
+.modo.ativa { background: var(--grafite); border-color: var(--grafite); color: #fff; }
+.slots { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
+.slot { display: block; border: 2px dashed #f0b866; border-radius: var(--raio); background: #fffaf2; padding: 18px 16px; cursor: pointer; min-height: 140px; transition: .15s; }
+.slot.sobre { background: var(--primaria-clara); border-color: var(--primaria); }
+.slot.ok { border-style: solid; border-color: var(--verde); background: #f4faec; }
+.slot-tit { font-weight: 800; color: var(--grafite); font-size: 1.05rem; }
+.slot-desc { font-size: .85rem; margin: 4px 0 10px; }
+.slot-status { font-size: .9rem; }

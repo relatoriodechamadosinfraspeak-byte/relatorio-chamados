@@ -14,6 +14,27 @@ Cada mês ocupa menos de 1 MB no banco, ou seja, o espaço dá para muitos anos.
 
 ---
 
+## Formas de enviar (aba ⬆ Importar Planilha)
+
+**📘 Planilha cheia**: um arquivo só, que pode ser:
+- a **planilha original** exportada do sistema de chamados ("Chamados criados no intervalo selecionado"). O sistema usa as colunas Tipo, Edifício, Estado, Resolução, SLA e Fechado por. O mês é sugerido pela "Data de reporte" e pode ser corrigido;
+- ou o **Relatório de Chamados completo**, com todas as abas.
+
+**🧩 Planilha a planilha**: escolha o mês e envie os arquivos separados, na quantidade que quiser:
+
+| Espaço | Colunas usadas |
+|---|---|
+| DADOS | Tipo · Edifício · Estado · Resolução |
+| DADOS SLA NOT | SLA Cumprido · Tipo · Edifício · Estado · Resolução |
+| DADOS - TIPO DE SERVIÇO | Tipo · Edifício · Estado · Resolução |
+| PROD. MANUTENÇÃO | Fechado por (conta 1 chamado por nome) ou a aba de produtividade já pronta |
+
+O que já estiver gravado no mês é aproveitado. Por exemplo: se você enviar só a DADOS, o SLA que já estava gravado é mantido.
+
+**Produtividade:** os nomes da lista `EXCLUIR_PRODUTIVIDADE` (em `js/config.js`) não entram na contagem. Hoje são Dherci, Eguimarcio, Marcelo Bruno, José Amaury e Werles.
+
+**Pendentes** = todos os chamados que não estão "Fechado" (Em resolução, Pausado, A aguardar aprovação). O painel mostra essa divisão.
+
 ## O que o sistema lê da planilha
 
 | Aba | O que vira no sistema |
