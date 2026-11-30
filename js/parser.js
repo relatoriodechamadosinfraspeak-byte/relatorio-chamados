@@ -591,7 +591,55 @@
     return r;
   }
 
-  const api = { analisar, analisarArquivo, analisarExportacao, analisarPartes, tipoDaAba, lerResumo, lerProducao, localDoEdificio, tipoServico, localPadrao, norm, MESES_PT };
+  /* ============================================================
+     RELATÓRIO DE CHAMADOS SEMANAL
+     Colunas: Data de reporte · Tipo · Edifício · Estado (· Fechado por)
+     ============================================================ */
+  function dataISO(v) {
+    if (v == null || v === "") return null;
+    if (typeof v === "number") { const d = new Date(Math.round((v - 25569) * 86400000)); return d.toISOString().slice(0, 10); }
+    const s = String(v).trim();
+    let m = s.match(/^(\d{4})-(\d{2})-(\d{2})/); if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+    m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/); if (m) return `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+    return null;
+  }
+
+  function classeEstado(e) {
+    const n = norm(e);
+    if (n === "FECHADO") return "fechados";
+    if (n.startsWith("EM RESOLU") || n.startsWith("EM CURSO") || n.startsWith("EM ANDAMENTO")) return "em_curso";
+    if (n.startsWith("PAUSAD")) return "pausados";
+    return "outros";
+  }
+
+  function analisarSemanal(abas, opcoes = {}) {
+    const nome = Object.keys(abas).find((n) => mapearCabecalho(abas[n].grid || []));
+    if (!nome) throw new Error("Não encontrei as colunas Tipo, Edifício e Estado na planilha.");
+    const grid = abas[nome].grid;
+    const h = mapearCabecalho(grid);
+    if (h.estado < 0) throw new Error("A planilha não tem a coluna Estado.");
+    const r = { total: 0, fechados: 0, em_curso: 0, pausados: 0, outros: 0, por_estado: {}, por_local: {}, por_servico: {} };
+    let ini = null, fim = null;
+    for (let i = h.linha + 1; i < grid.length; i++) {
+      const row = grid[i] || [];
+      if (vazio(row[h.tipo]) && vazio(row[h.edificio])) continue;
+      const est = String(row[h.estado] || "").trim() || "—";
+      const cl = classeEstado(est);
+      r.total++; r[cl]++;
+      r.por_estado[est] = (r.por_estado[est] || 0) + 1;
+      const loc = localDoEdificio(row[h.edificio]);
+      const pl = (r.por_local[loc] = r.por_local[loc] || { total: 0, fechados: 0, em_curso: 0, pausados: 0, outros: 0 });
+      pl.total++; pl[cl]++;
+      const sv = tipoServico(row[h.tipo]);
+      r.por_servico[sv] = (r.por_servico[sv] || 0) + 1;
+      const d = h.data >= 0 ? dataISO(row[h.data]) : null;
+      if (d) { if (!ini || d < ini) ini = d; if (!fim || d > fim) fim = d; }
+    }
+    if (!r.total) throw new Error("A planilha não tem chamados.");
+    return { ...r, inicio: opcoes.inicio || ini, fim: opcoes.fim || fim, inicioDetectado: ini, fimDetectado: fim, arquivo: opcoes.arquivo || "", aba: nome };
+  }
+
+  const api = { analisarSemanal, classeEstado, analisar, analisarArquivo, analisarExportacao, analisarPartes, tipoDaAba, lerResumo, lerProducao, localDoEdificio, tipoServico, localPadrao, norm, MESES_PT };
   root.Parser = api;
   if (typeof module !== "undefined") module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

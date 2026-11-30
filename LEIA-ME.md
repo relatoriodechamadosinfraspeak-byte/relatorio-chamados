@@ -35,6 +35,16 @@ O que já estiver gravado no mês é aproveitado. Por exemplo: se você enviar s
 
 **Pendentes** = todos os chamados que não estão "Fechado" (Em resolução, Pausado, A aguardar aprovação). O painel mostra essa divisão.
 
+## 📅 Relatório Semanal
+
+Fica na aba **📅 Relatório Semanal**. Clique em **⬆ Enviar planilha da semana** e escolha a planilha exportada, com as colunas Data de reporte, Tipo, Edifício, Estado e Fechado por.
+
+- O **período** é lido da "Data de reporte" e pode ser ajustado antes de gravar.
+- O quadro mostra: Total, ✅ Fechados, 🔄 Em curso, ⏸ Pausados e 📊 % de Chamados Atendidos (fechados ÷ total).
+- Botão **📋 Copiar resumo**: copia o texto pronto para colar no WhatsApp ou no e-mail.
+- Cada semana fica guardada no histórico, com a comparação com a semana anterior.
+- **Primeira vez:** rode o arquivo `sql/semanal.sql` no Supabase (SQL Editor → New query → Run).
+
 ## O que o sistema lê da planilha
 
 | Aba | O que vira no sistema |

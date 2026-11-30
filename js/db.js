@@ -82,6 +82,9 @@
         return r.data.signedUrl;
       },
       async registrarEnvio(e) { ok(await sb.from("rel_envios").insert(e)); },
+      async listarSemanas() { return tudo(() => sb.from("rel_semanal").select("*").order("inicio", { ascending: false })); },
+      async salvarSemana(w) { ok(await sb.from("rel_semanal").upsert(w, { onConflict: "inicio,fim" })); },
+      async excluirSemana(id) { ok(await sb.from("rel_semanal").delete().eq("id", id)); },
     };
   }
 
@@ -129,6 +132,12 @@
       async guardarArquivo() { return null; },
       async linkArquivo() { return null; },
       async registrarEnvio(e) { mem.envios.push({ ...e, id: Date.now(), enviado_em: new Date().toISOString() }); gravar(); },
+      async listarSemanas() { return [...(mem.semanas || [])].sort((a, b) => (a.inicio < b.inicio ? 1 : -1)); },
+      async salvarSemana(w) {
+        mem.semanas = (mem.semanas || []).filter((x) => !(x.inicio === w.inicio && x.fim === w.fim));
+        mem.semanas.push({ ...w, id: Date.now(), enviado_em: new Date().toISOString() }); gravar();
+      },
+      async excluirSemana(id) { mem.semanas = (mem.semanas || []).filter((x) => x.id !== id); gravar(); },
     };
   }
 

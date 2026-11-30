@@ -122,14 +122,14 @@
   }
 
   /* ---------------- navegação ---------------- */
-  const TELAS = { painel: rPainel, locais: rLocais, sla: rSla, tipos: rTipos, producao: rProducao, evolucao: rEvolucao, chamados: rChamados, importar: rImportar };
+  const TELAS = { painel: rPainel, locais: rLocais, sla: rSla, tipos: rTipos, producao: rProducao, evolucao: rEvolucao, chamados: rChamados, semanal: () => rSemanal(), importar: rImportar };
   async function trocarAba(aba) {
     S.aba = aba;
     document.querySelectorAll("#abas button").forEach((b) => b.classList.toggle("ativa", b.dataset.aba === aba));
     limparGraficos();
     conteudo.innerHTML = '<div class="vazio">Carregando…</div>';
     try {
-      if (!S.sel && !["importar", "producao"].includes(aba)) return semDados();
+      if (!S.sel && !["importar", "producao", "semanal"].includes(aba)) return semDados();
       await TELAS[aba]();
     } catch (e) {
       console.error(e);
@@ -464,6 +464,157 @@
     $("#csvCh").onclick = () => baixarCSV(`chamados_${m.ano}-${String(m.mes).padStart(2, "0")}.csv`, ["Nº", "Local", "Edifício", "Tipo de serviço", "Tipo", "Situação", "Resolução", "SLA"],
       filtrados.map((c) => [c.linha, c.local, c.edificio, c.servico, c.tipo, c.estado, c.resolucao, c.sla]));
     aplicar();
+  }
+
+  /* =================== RELATÓRIO SEMANAL =================== */
+  const fmtData = (iso) => (iso ? iso.split("-").reverse().join("/") : "—");
+  const periodo = (w) => `${fmtData(w.inicio)} a ${fmtData(w.fim)}`;
+  const pct2 = (a, b) => fmtPct(pct(a, b), 2);
+  const COR_FECH = "#5e9e1e", COR_CURSO = "#e8890c", COR_PAUSA = "#f5b412", COR_OUT = "#b5bcc2";
+
+  function quadroSemanal(w) {
+    const linhas = [
+      ["Total de chamados", w.total, "100,00%", ""],
+      ["✅ Chamados fechados", w.fechados, pct2(w.fechados, w.total), ""],
+      ["🔄 Chamados em curso", w.em_curso, pct2(w.em_curso, w.total), ""],
+      ["⏸ Chamados pausados", w.pausados, pct2(w.pausados, w.total), "pausa"],
+    ];
+    if (w.outros) linhas.push(["⏳ Outros (aguardando aprovação etc.)", w.outros, pct2(w.outros, w.total), ""]);
+    return `<table class="quadro-semanal">
+      <thead><tr><th colspan="3" class="qs-titulo">RELATÓRIO DE CHAMADOS</th></tr>
+        <tr><th colspan="3" class="qs-periodo">Período: <span>${periodo(w)}</span></th></tr>
+        <tr class="qs-cab"><th>Indicador</th><th>Quantidade</th><th>Percentual</th></tr></thead>
+      <tbody>${linhas.map(([r, q, p, c]) => `<tr><td>${r}</td><td class="num ${c}">${fmt(q)}</td><td class="num">${p}</td></tr>`).join("")}
+        <tr class="qs-atend"><td>📊 Percentual de Chamados Atendidos</td><td colspan="2" class="num">${pct2(w.fechados, w.total)}</td></tr></tbody></table>`;
+  }
+
+  function textoSemanal(w) {
+    return [`*RELATÓRIO DE CHAMADOS*`, `Período: ${periodo(w)}`, ``,
+      `Total de chamados: ${fmt(w.total)}`,
+      `✅ Chamados fechados: ${fmt(w.fechados)} (${pct2(w.fechados, w.total)})`,
+      `🔄 Chamados em curso: ${fmt(w.em_curso)} (${pct2(w.em_curso, w.total)})`,
+      `⏸ Chamados pausados: ${fmt(w.pausados)} (${pct2(w.pausados, w.total)})`,
+      ...(w.outros ? [`⏳ Outros: ${fmt(w.outros)} (${pct2(w.outros, w.total)})`] : []),
+      `📊 Percentual de chamados atendidos: ${pct2(w.fechados, w.total)}`].join("\n");
+  }
+
+  async function rSemanal(selId) {
+    const semanas = await DB.listarSemanas().catch((e) => { throw new Error(/rel_semanal/.test(e.message) ? "A tabela do Relatório Semanal ainda não existe no Supabase. Rode o arquivo sql/semanal.sql no SQL Editor." : e.message); });
+    S.semanas = semanas;
+    const w = semanas.find((x) => x.id === selId) || semanas[0];
+    conteudo.innerHTML = `<div class="cabecalho-pag"><h2>Relatório de Chamados Semanal</h2>
+        ${semanas.length ? `<select id="swSel" title="Semana">${semanas.map((x) => `<option value="${x.id}">${periodo(x)}</option>`).join("")}</select>` : ""}
+        ${w ? `<button class="sem-imprimir" id="swCopiar">📋 Copiar resumo</button>` : ""}
+        <label class="botao primario sem-imprimir" style="background:var(--primaria);color:#fff;border-color:var(--primaria)">⬆ Enviar planilha da semana<input type="file" id="swArq" accept=".xlsx,.xlsm,.xls" class="oculto" /></label></div>
+      <div id="swPrevia"></div>
+      <div id="swCorpo"></div>`;
+    $("#swArq").onchange = (e) => e.target.files[0] && previaSemanal(e.target.files[0]);
+    if (!w) {
+      $("#swCorpo").innerHTML = `<div class="cartao vazio"><div class="grande">Nenhuma semana enviada ainda</div>
+        <p>Clique em <b>⬆ Enviar planilha da semana</b> e escolha a planilha exportada (colunas Data de reporte, Tipo, Edifício, Estado e Fechado por).</p></div>`;
+      return;
+    }
+    $("#swSel").value = w.id;
+    $("#swSel").onchange = (e) => { limparGraficos(); rSemanal(+e.target.value); };
+    $("#swCopiar").onclick = async () => {
+      try { await navigator.clipboard.writeText(textoSemanal(w)); $("#swCopiar").textContent = "✔ Copiado!"; }
+      catch (e) { prompt("Copie o texto abaixo:", textoSemanal(w)); }
+      setTimeout(() => ($("#swCopiar").textContent = "📋 Copiar resumo"), 2000);
+    };
+    const idx = semanas.indexOf(w), ant = semanas[idx + 1];
+    const varPct = (a, b) => { if (!ant) return ""; const d = (pct(a, w.total) || 0) - (pct(b, ant.total) || 0); return `<div class="var">${Math.abs(d) < 0.05 ? "=" : (d > 0 ? "▲ " : "▼ ") + fmtPct(Math.abs(d)).replace("%", " p.p.")} vs semana anterior</div>`; };
+    const locais = Object.entries(w.por_local || {}).map(([local, v]) => ({ local, ...v }));
+    const serv = Object.entries(w.por_servico || {}).sort((a, b) => b[1] - a[1]);
+    $("#swCorpo").innerHTML = `
+      <div class="grade g2">
+        <div class="cartao">${quadroSemanal(w)}<div class="mudo" style="margin-top:8px;font-size:.85rem">Percentuais sobre o total de chamados do período. Enviado por ${esc(w.enviado_por || "—")} em ${new Date(w.enviado_em).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}.</div></div>
+        <div class="cartao"><h3>Situação dos chamados</h3><div class="sub">${periodo(w)}</div><div class="grafico"><canvas id="gSw"></canvas></div></div>
+      </div>
+      <div class="kpis" style="margin-top:18px">
+        <div class="kpi destaque"><div class="rot">% Atendidos</div><div class="val">${pct2(w.fechados, w.total)}</div>${varPct(w.fechados, ant && ant.fechados)}</div>
+        <div class="kpi"><div class="rot">% Em curso</div><div class="val">${pct2(w.em_curso, w.total)}</div>${varPct(w.em_curso, ant && ant.em_curso)}</div>
+        <div class="kpi"><div class="rot">% Pausados</div><div class="val">${pct2(w.pausados, w.total)}</div>${varPct(w.pausados, ant && ant.pausados)}</div>
+        <div class="kpi"><div class="rot">Total de chamados</div><div class="val">${fmt(w.total)}</div>${ant ? `<div class="var">semana anterior: ${fmt(ant.total)}</div>` : ""}</div>
+      </div>
+      <div class="grade g2">
+        <div class="cartao"><h3>Por local</h3><div class="sub">Clique no cabeçalho para ordenar</div><div id="swLocais"></div></div>
+        <div class="cartao"><h3>Por tipo de serviço</h3><div class="sub">Quantidade de chamados no período</div><div id="swServ"></div></div>
+      </div>
+      <div class="cartao" style="margin-top:18px"><h3>Histórico das semanas</h3><div class="sub">${semanas.length} período(s) enviados</div>
+        ${semanas.length > 1 ? `<div class="grafico" style="height:260px;margin-bottom:14px"><canvas id="gSwHist"></canvas></div>` : ""}
+        <div id="swHist"></div></div>`;
+    const fatias = [["Fechados", w.fechados, COR_FECH], ["Em curso", w.em_curso, COR_CURSO], ["Pausados", w.pausados, COR_PAUSA], ["Outros", w.outros, COR_OUT]].filter((x) => x[1] > 0);
+    grafico($("#gSw"), { type: "doughnut", data: { labels: fatias.map((x) => x[0]), datasets: [{ data: fatias.map((x) => x[1]), backgroundColor: fatias.map((x) => x[2]), borderColor: "#fff", borderWidth: 2 }] },
+      options: { cutout: "60%", plugins: { legend: { position: "right", labels: { boxWidth: 14, padding: 16 } }, tooltip: { callbacks: { label: (c) => ` ${c.label}: ${fmt(c.raw)} (${pct2(c.raw, w.total)})` } } } } });
+    tabela($("#swLocais"), { colunas: [
+      { t: "Local", k: "local", fmt: (l) => `<b>${esc(l.local)}</b>` },
+      { t: "Total", k: "total", num: 1, fmt: (l) => fmt(l.total) },
+      { t: "Fechados", k: "fechados", num: 1, fmt: (l) => fmt(l.fechados) },
+      { t: "Em curso", k: "em_curso", num: 1, fmt: (l) => fmt(l.em_curso) },
+      { t: "Pausados", k: "pausados", num: 1, fmt: (l) => fmt(l.pausados) },
+      { t: "% Atendidos", k: "p", num: 1, valor: (l) => pct(l.fechados, l.total), fmt: (l) => seloPct(pct(l.fechados, l.total), META_AT) }],
+      linhas: locais, ordemInicial: 1 });
+    tabela($("#swServ"), { colunas: [{ t: "Tipo de serviço", k: "t" }, { t: "Chamados", k: "v", num: 1, fmt: (r) => fmt(r.v) }, { t: "%", k: "p", num: 1, fmt: (r) => fmtPct(r.p) }],
+      linhas: serv.map(([t, v]) => ({ t, v, p: pct(v, w.total) })) });
+    const hist = [...semanas].reverse();
+    if (semanas.length > 1) {
+      const ln = (label, data, cor) => ({ label, data, borderColor: cor, backgroundColor: cor, borderWidth: 2, pointRadius: 4, tension: 0.25 });
+      grafico($("#gSwHist"), { type: "line", data: { labels: hist.map((x) => fmtData(x.fim).slice(0, 5)), datasets: [ln("% Atendidos", hist.map((x) => round(pct(x.fechados, x.total))), COR_FECH), ln("% Pausados", hist.map((x) => round(pct(x.pausados, x.total))), COR_PAUSA), ln("% Em curso", hist.map((x) => round(pct(x.em_curso, x.total))), COR_CURSO)] },
+        options: { interaction: { mode: "index", intersect: false }, plugins: { legend: { position: "bottom" }, tooltip: { callbacks: { title: (it) => periodo(hist[it[0].dataIndex]), label: (c) => ` ${c.dataset.label}: ${fmtPct(c.raw)}` } } }, scales: { x: { grid: { display: false } }, y: { min: 0, max: 100, ticks: { callback: (v) => v + "%" } } } } });
+    }
+    tabela($("#swHist"), { colunas: [
+      { t: "Período", k: "inicio", fmt: (x) => `<b>${periodo(x)}</b>` },
+      { t: "Total", k: "total", num: 1, fmt: (x) => fmt(x.total) },
+      { t: "Fechados", k: "fechados", num: 1, fmt: (x) => fmt(x.fechados) },
+      { t: "Em curso", k: "em_curso", num: 1, fmt: (x) => fmt(x.em_curso) },
+      { t: "Pausados", k: "pausados", num: 1, fmt: (x) => fmt(x.pausados) },
+      { t: "% Atendidos", k: "p", num: 1, valor: (x) => pct(x.fechados, x.total), fmt: (x) => seloPct(pct(x.fechados, x.total), META_AT) },
+      { t: "", k: "x", fmt: (x) => `<button class="perigo sem-imprimir" data-exsw="${x.id}">Excluir</button>` }],
+      linhas: semanas, aoClicar: (x) => { limparGraficos(); rSemanal(x.id); } });
+    $("#swHist").querySelectorAll("[data-exsw]").forEach((b) => b.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      const x = semanas.find((s) => s.id === +b.dataset.exsw);
+      if (!confirm(`Excluir o relatório do período ${periodo(x)}?`)) return;
+      await DB.excluirSemana(x.id); limparGraficos(); rSemanal();
+    }));
+  }
+
+  async function previaSemanal(file) {
+    const box = $("#swPrevia");
+    box.innerHTML = `<div class="aviso info">Lendo <b>${esc(file.name)}</b>…</div>`;
+    let w;
+    try { w = Parser.analisarSemanal(await lerArquivo(file), { arquivo: file.name }); }
+    catch (e) { console.error(e); box.innerHTML = `<div class="aviso erro">Não consegui ler a planilha: ${esc(e.message)}</div>`; return; }
+    const existe = (S.semanas || []).find((x) => x.inicio === w.inicio && x.fim === w.fim);
+    box.innerHTML = `<div class="cartao" style="margin-bottom:18px;border:2px solid var(--laranja)">
+      <h3>Conferência antes de gravar</h3>
+      <div class="filtros" style="margin-top:10px"><b>Período:</b> <input type="date" id="swIni" value="${w.inicio || ""}" /> a <input type="date" id="swFim" value="${w.fim || ""}" />
+        <span class="mudo">(lido da "Data de reporte" — ajuste se precisar)</span></div>
+      ${existe ? `<div class="aviso alerta">⚠ Já existe um relatório para este período — ele será substituído.</div>` : ""}
+      <div style="max-width:640px" id="swQuadroPrev">${quadroSemanal(w)}</div>
+      <div style="margin-top:16px;display:flex;gap:10px;align-items:center"><button class="primario" id="swGravar">✔ Gravar relatório</button><button id="swCancelar">Cancelar</button><span id="swStatus" class="mudo"></span></div></div>`;
+    const atualizar = () => { w.inicio = $("#swIni").value; w.fim = $("#swFim").value; $("#swQuadroPrev").innerHTML = quadroSemanal(w); };
+    $("#swIni").onchange = atualizar; $("#swFim").onchange = atualizar;
+    $("#swCancelar").onclick = () => { box.innerHTML = ""; $("#swArq").value = ""; };
+    $("#swGravar").onclick = async () => {
+      if (!w.inicio || !w.fim) { alert("Informe o período (início e fim)."); return; }
+      if (w.inicio > w.fim) { alert("A data de início é depois da data de fim."); return; }
+      $("#swGravar").disabled = true; $("#swStatus").textContent = "Gravando…";
+      try {
+        const usuario = S.usuario ? usuarioCurto(S.usuario.email) : "";
+        await DB.salvarSemana({ inicio: w.inicio, fim: w.fim, total: w.total, fechados: w.fechados, em_curso: w.em_curso, pausados: w.pausados, outros: w.outros,
+          por_estado: w.por_estado, por_local: w.por_local, por_servico: w.por_servico, arquivo: file.name, enviado_por: usuario, enviado_em: new Date().toISOString() });
+        try { await DB.guardarArquivo(file); } catch (e) { console.warn(e); }
+        limparGraficos(); await rSemanal();
+        const nova = (S.semanas || []).find((x) => x.inicio === w.inicio && x.fim === w.fim);
+        if (nova) { limparGraficos(); await rSemanal(nova.id); }
+        $("#swPrevia").innerHTML = `<div class="aviso ok">✔ Relatório do período ${periodo(w)} gravado.</div>`;
+      } catch (e) {
+        console.error(e);
+        $("#swStatus").innerHTML = `<span class="desce">Erro ao gravar: ${esc(/rel_semanal/.test(e.message) ? "a tabela do Relatório Semanal não existe no Supabase — rode o sql/semanal.sql." : e.message)}</span>`;
+        $("#swGravar").disabled = false;
+      }
+    };
   }
 
   /* =================== IMPORTAR =================== */
