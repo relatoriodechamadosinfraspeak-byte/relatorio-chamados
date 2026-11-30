@@ -40,7 +40,7 @@ Dá para usar o mesmo projeto do sistema Central de Chamados, porque as tabelas 
 2. No menu lateral, abra **SQL Editor** e clique em **New query**.
 3. Abra o arquivo **`sql/schema.sql`**, copie todo o conteúdo, cole no editor e clique em **RUN**. Deve aparecer *Success*.
 4. Para criar os usuários, vá em **Authentication → Users → Add user → Create new user** e marque *Auto Confirm User*.
-   - O login no sistema é feito **só com o usuário** (ex.: `marcelo.melo`). Por isso, no Supabase cada pessoa deve ser criada como **usuário + `@redemob.com.br`**, por exemplo `marcelo.melo@redemob.com.br`.
+   - O login no sistema é feito **só com o usuário** (ex.: `marcelo.melo`). Por isso, no Supabase cada pessoa deve ser criada como **usuário + `@redemobconsorcio.com.br`**, por exemplo `marcelo.melo@redemobconsorcio.com.br`.
    - Esse domínio é só um "complemento" do login: não precisa ser um e-mail que receba mensagens. Para usar outro domínio, troque `DOMINIO_LOGIN` no `js/config.js` e crie os usuários com esse mesmo domínio.
 5. Em **Project Settings → API**, copie dois dados:
    - **Project URL**, por exemplo `https://abcdefgh.supabase.co`;

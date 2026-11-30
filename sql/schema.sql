@@ -57,6 +57,11 @@ create table if not exists rel_envios (
   enviado_por text
 );
 
+-- ---------- Liberar as tabelas para o site (Data API) ----------
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on rel_meses, rel_locais, rel_chamados, rel_producao, rel_envios to authenticated;
+grant usage, select on all sequences in schema public to authenticated;
+
 -- ---------- Segurança: só quem faz login acessa ----------
 alter table rel_meses    enable row level security;
 alter table rel_locais   enable row level security;

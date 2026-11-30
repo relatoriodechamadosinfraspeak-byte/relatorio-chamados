@@ -607,7 +607,7 @@
   function emailDoUsuario(u) {
     u = String(u || "").trim().toLowerCase();
     if (u.includes("@")) return u;
-    return u + "@" + String(C.DOMINIO_LOGIN || "redemob.com.br").replace(/^@/, "");
+    return u + "@" + String(C.DOMINIO_LOGIN || "redemobconsorcio.com.br").replace(/^@/, "");
   }
   function usuarioCurto(email) { return String(email || "").split("@")[0]; }
 

@@ -5,7 +5,7 @@
    ============================================================ */
 (function () {
   const C = window.CONFIG || {};
-  const online = !!(C.SUPABASE_URL && C.SUPABASE_ANON_KEY && window.supabase);
+  const online = !!(C.SUPABASE_URL && C.SUPABASE_ANON_KEY && !/^COLE_AQUI/.test(C.SUPABASE_ANON_KEY) && window.supabase);
   const BUCKET = "planilhas-chamados";
 
   /* ---------------- SUPABASE ---------------- */

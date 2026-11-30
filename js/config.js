@@ -6,12 +6,12 @@
    os dados ficam só neste navegador (bom para testar).
    ============================================================ */
 window.CONFIG = {
-  SUPABASE_URL: "",       // ex.: "https://abcdefgh.supabase.co"
-  SUPABASE_ANON_KEY: "",  // a chave "anon public" (pode ficar no site, é pública)
+  SUPABASE_URL: "https://xevcqctorvxnxhtadmdy.supabase.co",
+  SUPABASE_ANON_KEY: "sb_publishable_HYKwhhR4hKN1pPmNHVhaHw_aAvmTfup",  // Supabase > Project Settings > API Keys > Publishable key (sb_publishable_...)
 
   // Login só com o usuário (ex.: marcelo.melo). O sistema completa com este domínio.
-  // No Supabase, crie os usuários como  marcelo.melo@redemob.com.br  (mesmo domínio daqui).
-  DOMINIO_LOGIN: "redemob.com.br",
+  // No Supabase, crie os usuários como  marcelo.melo@redemobconsorcio.com.br  (mesmo domínio daqui).
+  DOMINIO_LOGIN: "redemobconsorcio.com.br",
 
   NOME_SISTEMA: "Relatório de Chamados",
   SUBTITULO: "Manutenção · Infraestrutura de Transportes",
