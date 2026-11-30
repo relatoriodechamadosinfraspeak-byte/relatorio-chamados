@@ -1,0 +1,75 @@
+/* ============================================================
+   REGRAS DE AGRUPAMENTO DOS LOCAIS (Edifício -> Local)
+   ------------------------------------------------------------
+   Cada chamado da aba DADOS tem um "Edifício". O sistema usa
+   estas regras para saber a qual LOCAL (terminal, estações BRT,
+   PA's etc.) ele pertence — igual às fórmulas da aba
+   "MANUTENÇÂO <MÊS>".
+
+   • As regras são lidas DE CIMA PARA BAIXO: vale a primeira
+     que combinar. Por isso PA's e estações BRT vêm primeiro.
+   • "comeca": o nome do edifício COMEÇA com o texto.
+   • "contem": o nome do edifício CONTÉM o texto.
+   • Escreva em MAIÚSCULAS e SEM ACENTO (o sistema remove os
+     acentos antes de comparar).
+   • Se surgir um local novo, basta acrescentar uma linha.
+     Chamados que não combinarem com nenhuma regra aparecem
+     como "OUTROS" e o sistema avisa na importação.
+   ============================================================ */
+window.REGRAS_LOCAIS = [
+  { local: "PA'S",          comeca: ["PA."],  contem: ["PA EXTERNO", "PA  EXTERNO"] },
+  { local: "EST. BRT LO",   comeca: ["LO."] },
+  { local: "EST. BRT NS",   comeca: ["NS."] },
+  { local: "LOJA SITPASS",  contem: ["SITPASS"] },
+  { local: "SEDE",          contem: ["SEDE"] },
+  { local: "GALPÃO",        contem: ["CONTROLADORIA", "GALPAO"] },
+  { local: "SET",           comeca: ["SET "], contem: [" SET "] },
+  { local: "BANDEIRAS",     contem: ["BANDEIRAS"] },
+  { local: "GARAVELO",      contem: ["GARAVELO"] },
+  { local: "MARANATA",      contem: ["MARANATA"] },
+  { local: "ARAGUAIA",      contem: ["TERMINAL ARAGUAIA"] },
+  { local: "V.BRASILIA",    contem: ["BRASILIA"] },
+  { local: "P.OESTE",       contem: ["PARQUE OESTE"] },
+  { local: "GYN VIVA",      contem: ["GOIANIA VIVA"] },
+  { local: "V.CRUZ",        contem: ["TERMINAL VERA CRUZ"] },
+  { local: "NEROPOLIS",     contem: ["TERMINAL NEROPOLIS"] },
+  { local: "GOIANIRA",      contem: ["GOIANIRA"] },
+  { local: "P.PELAGIO",     contem: ["PELAGIO"] },
+  { local: "DERGO",         contem: ["TERMINAL DERGO"] },
+  { local: "PRAÇA A",       contem: ["TERMINAL PRACA A"] },
+  { local: "BIBLIA",        contem: ["BIBLIA"] },
+  { local: "N.MUNDO",       contem: ["NOVO MUNDO"] },
+  { local: "S.CANEDO",      contem: ["CANEDO"] },
+  { local: "TRINDADE",      contem: ["TERMINAL TRINDADE"] },
+  { local: "ISIDORIA",      contem: ["ISIDORIA"] },
+  { local: "CRUZEIRO",      contem: ["TERMINAL CRUZEIRO"] },
+  { local: "V.JARDIM",      contem: ["VEIGA"] },
+  { local: "R.BOSQUE",      contem: ["RECANTO"] },
+  { local: "P.GARCIA",      contem: ["PAULO GARCIA"] },
+  { local: "H.PINHEIRO",    contem: ["PINHEIRO"] },
+];
+
+/* Nomes alternativos usados nas abas de resumo -> nome padrão */
+window.APELIDOS_LOCAIS = {
+  "VILA BRASILIA": "V.BRASILIA", "V. BRASILIA": "V.BRASILIA",
+  "PARQUE OESTE": "P.OESTE", "P. OESTE": "P.OESTE",
+  "GOIANIA VIVA": "GYN VIVA",
+  "V. CRUZ": "V.CRUZ", "VERA CRUZ": "V.CRUZ",
+  "P. PELAGIO": "P.PELAGIO", "PADRE PELAGIO": "P.PELAGIO",
+  "PRACA A": "PRAÇA A", "PRAÇA BIBLIA": "BIBLIA", "PRACA BIBLIA": "BIBLIA",
+  "N. MUNDO": "N.MUNDO", "NOVO MUNDO": "N.MUNDO",
+  "S. CANEDO": "S.CANEDO", "SENADOR CANEDO": "S.CANEDO",
+  "V. JARDIM": "V.JARDIM", "VEIGA JARDIM": "V.JARDIM",
+  "R. BOSQUE": "R.BOSQUE", "RECANTO DO BOSQUE": "R.BOSQUE",
+  "P. GARCIA": "P.GARCIA", "PAULO GARCIA": "P.GARCIA",
+  "H. PINHEIRO": "H.PINHEIRO", "HAILE PINHEIRO": "H.PINHEIRO",
+  "PAS": "PA'S", "PA S": "PA'S",
+  "ESTACOES BRT L-O": "EST. BRT LO", "ESTACOES BRT LO": "EST. BRT LO", "EST BRT LO": "EST. BRT LO", "EST. BRT L-O": "EST. BRT LO", "EST. BRT LT": "EST. BRT LO", "EST BRT LT": "EST. BRT LO",
+  "ESTACOES BRT N-S": "EST. BRT NS", "ESTACOES BRT NS": "EST. BRT NS", "EST BRT NS": "EST. BRT NS", "EST. BRT N-S": "EST. BRT NS",
+  "SEDE REDEMOB": "SEDE",
+  "GALPAO": "GALPÃO",
+  "ISIDÓRIA": "ISIDORIA",
+};
+
+/* Tipos de serviço (2º trecho do campo "Tipo") na ordem do relatório */
+window.TIPOS_SERVICO = ["Atendimento", "Eletrodoméstico", "Elétrica", "Equipamento", "Hidráulica", "Manutenção Civil", "Vandalismo"];

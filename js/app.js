@@ -1,0 +1,660 @@
+/* ============================================================
+   RELATÓRIO DE CHAMADOS — telas do sistema
+   ============================================================ */
+(function () {
+  const C = window.CONFIG || {};
+  const MESES = Parser.MESES_PT;
+  // cores da marca RedeMob: verde, laranja, grafite
+  const CORES = ["#5e9e1e", "#e8890c", "#3f474f", "#f5b412", "#8f9898", "#c0d00a"];
+  const COR_ATEND = "#5e9e1e", COR_PEND = "#e8890c", COR_SEM = "#b5bcc2", COR_RUIM = "#d92d20";
+  const META_SLA = C.META_SLA || 90, META_AT = C.META_ATENDIMENTO || 90;
+
+  const S = { usuario: null, meses: [], producao: [], sel: null, aba: "painel", graficos: [], cacheLocais: {}, cacheChamados: {} };
+  const $ = (s, r = document) => r.querySelector(s);
+  const conteudo = $("#conteudo");
+
+  /* ---------------- utilidades ---------------- */
+  const fmt = (n) => (n == null || isNaN(n) ? "—" : Number(n).toLocaleString("pt-BR"));
+  const pct = (a, b) => (b ? (a / b) * 100 : null);
+  const fmtPct = (v, d = 1) => (v == null || isNaN(v) ? "—" : v.toLocaleString("pt-BR", { minimumFractionDigits: d, maximumFractionDigits: d }) + "%");
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const nomeMes = (a, m) => `${MESES[m - 1]}/${a}`;
+  const curtoMes = (a, m) => `${MESES[m - 1].slice(0, 3)}/${String(a).slice(2)}`;
+  const chave = (a, m) => a * 100 + m;
+  const pctAtend = (x) => pct(x.atendidos, x.abertos);
+  const pctSla = (x) => pct(x.sla_ok, (x.sla_ok || 0) + (x.sla_not || 0));
+  const seloPct = (v, meta) => (v == null ? '<span class="selo neutro">—</span>' : `<span class="selo ${v >= meta ? "bom" : "ruim"}">${fmtPct(v)}</span>`);
+  const html = (s) => { const t = document.createElement("template"); t.innerHTML = s.trim(); return t.content.firstElementChild; };
+
+  function limparGraficos() { S.graficos.forEach((g) => g.destroy()); S.graficos = []; }
+  function grafico(canvas, cfg) {
+    if (!window.Chart) { canvas.parentElement.innerHTML = '<div class="aviso alerta">Gráfico indisponível (sem internet para carregar a biblioteca).</div>'; return; }
+    const g = new Chart(canvas, cfg); S.graficos.push(g); return g;
+  }
+  if (window.Chart) {
+    Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
+    Chart.defaults.font.size = 14;
+    Chart.defaults.color = "#5b6270";
+    Chart.defaults.borderColor = "#e8ebf0";
+    Chart.defaults.plugins.tooltip.padding = 10;
+    Chart.defaults.plugins.tooltip.titleFont = { size: 14, weight: "bold" };
+    Chart.defaults.plugins.tooltip.bodyFont = { size: 14 };
+    Chart.defaults.maintainAspectRatio = false;
+  }
+  const eixoX = (extra = {}) => ({ grid: { display: false }, ticks: { autoSkip: false, maxRotation: 60 }, ...extra });
+  const barraOpts = { borderRadius: 4, borderSkipped: "start", maxBarThickness: 34, borderWidth: 0 };
+
+  /* tabela ordenável */
+  function tabela(alvo, { colunas, linhas, rodape, aoClicar, ordemInicial }) {
+    let ord = ordemInicial || null, asc = false;
+    const desenhar = () => {
+      let ls = [...linhas];
+      if (ord != null) {
+        const c = colunas[ord];
+        const v = (l) => (c.valor ? c.valor(l) : l[c.k]);
+        ls.sort((a, b) => {
+          const x = v(a), y = v(b);
+          if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1;
+          const r = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "pt-BR");
+          return asc ? r : -r;
+        });
+      }
+      alvo.innerHTML = `<div class="tabela-wrap"><table>
+        <thead><tr>${colunas.map((c, i) => `<th data-i="${i}" class="${c.num ? "num" : ""} ${ord === i ? "ord" + (asc ? " asc" : "") : ""}">${c.t}</th>`).join("")}</tr></thead>
+        <tbody>${ls.map((l, i) => `<tr data-i="${linhas.indexOf(l)}" class="${aoClicar ? "clicavel" : ""}">${colunas.map((c) => `<td class="${c.num ? "num" : ""} ${c.cls || ""}" ${c.estilo ? `style="${c.estilo(l)}"` : ""}>${c.fmt ? c.fmt(l) : esc(l[c.k])}</td>`).join("")}</tr>`).join("") || `<tr><td colspan="${colunas.length}" class="mudo" style="text-align:center;padding:24px">Nenhum registro.</td></tr>`}</tbody>
+        ${rodape ? `<tfoot><tr>${colunas.map((c) => `<td class="${c.num ? "num" : ""}">${rodape[c.k] != null ? rodape[c.k] : ""}</td>`).join("")}</tr></tfoot>` : ""}
+      </table></div>`;
+      alvo.querySelectorAll("th").forEach((th) => th.addEventListener("click", () => { const i = +th.dataset.i; if (ord === i) asc = !asc; else { ord = i; asc = false; } desenhar(); }));
+      if (aoClicar) alvo.querySelectorAll("tbody tr[data-i]").forEach((tr) => tr.addEventListener("click", () => aoClicar(linhas[+tr.dataset.i])));
+    };
+    desenhar();
+  }
+
+  function abrirModal(conteudoHtml) {
+    $("#modalCorpo").innerHTML = `<button class="fechar" id="fecharModal">✕ Fechar</button>` + conteudoHtml;
+    $("#modal").classList.remove("oculto");
+    $("#fecharModal").onclick = fecharModal;
+  }
+  function fecharModal() { $("#modal").classList.add("oculto"); }
+  $("#modal").addEventListener("click", (e) => { if (e.target.id === "modal") fecharModal(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") fecharModal(); });
+
+  function baixarCSV(nome, cab, linhas) {
+    const q = (v) => { const s = String(v == null ? "" : v); return /[";\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+    const txt = "﻿" + [cab.map(q).join(";"), ...linhas.map((l) => l.map(q).join(";"))].join("\r\n");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([txt], { type: "text/csv;charset=utf-8" }));
+    a.download = nome; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+
+  /* ---------------- dados ---------------- */
+  async function carregar() {
+    S.meses = (await DB.listarMeses()).map((m) => ({ ...m, tipos: m.tipos || {} }));
+    S.producao = await DB.listarProducao();
+    S.cacheLocais = {}; S.cacheChamados = {};
+    const sel = $("#selMes");
+    const lista = [...S.meses].sort((a, b) => chave(b.ano, b.mes) - chave(a.ano, a.mes));
+    sel.innerHTML = lista.length ? lista.map((m) => `<option value="${m.ano}-${m.mes}">${nomeMes(m.ano, m.mes)}${m.origem === "dados" ? "" : " (resumo)"}</option>`).join("") : '<option value="">Nenhum mês importado</option>';
+    if (lista.length) {
+      const atual = S.sel && lista.find((m) => m.ano === S.sel.ano && m.mes === S.sel.mes);
+      S.sel = atual || lista[0];
+      sel.value = `${S.sel.ano}-${S.sel.mes}`;
+    } else S.sel = null;
+  }
+  async function locaisDe(ano, mes) {
+    const k = chave(ano, mes);
+    if (!S.cacheLocais[k]) S.cacheLocais[k] = await DB.obterLocais(ano, mes);
+    return S.cacheLocais[k];
+  }
+  async function chamadosDe(ano, mes) {
+    const k = chave(ano, mes);
+    if (!S.cacheChamados[k]) S.cacheChamados[k] = await DB.obterChamados(ano, mes);
+    return S.cacheChamados[k];
+  }
+  const mesAnterior = (m) => S.meses.filter((x) => chave(x.ano, x.mes) < chave(m.ano, m.mes)).sort((a, b) => chave(b.ano, b.mes) - chave(a.ano, a.mes))[0];
+  const prodDoMes = (a, m) => S.producao.filter((p) => p.ano === a && p.mes === m).sort((x, y) => y.quantidade - x.quantidade);
+
+  function semDados() {
+    conteudo.innerHTML = `<div class="cartao vazio"><div class="grande">Ainda não há dados</div>
+      <p>Vá em <b>⬆ Importar Planilha</b> e envie o arquivo do Relatório de Chamados (.xlsx).<br>O sistema lê as abas automaticamente.</p>
+      <button class="primario" id="irImportar">Importar planilha</button></div>`;
+    $("#irImportar").onclick = () => trocarAba("importar");
+  }
+
+  /* ---------------- navegação ---------------- */
+  const TELAS = { painel: rPainel, locais: rLocais, sla: rSla, tipos: rTipos, producao: rProducao, evolucao: rEvolucao, chamados: rChamados, importar: rImportar };
+  async function trocarAba(aba) {
+    S.aba = aba;
+    document.querySelectorAll("#abas button").forEach((b) => b.classList.toggle("ativa", b.dataset.aba === aba));
+    limparGraficos();
+    conteudo.innerHTML = '<div class="vazio">Carregando…</div>';
+    try {
+      if (!S.sel && !["importar", "producao"].includes(aba)) return semDados();
+      await TELAS[aba]();
+    } catch (e) {
+      console.error(e);
+      conteudo.innerHTML = `<div class="aviso erro">Erro ao carregar: ${esc(e.message)}</div>`;
+    }
+  }
+  document.querySelectorAll("#abas button").forEach((b) => b.addEventListener("click", () => trocarAba(b.dataset.aba)));
+  $("#selMes").addEventListener("change", (e) => {
+    const [a, m] = e.target.value.split("-").map(Number);
+    S.sel = S.meses.find((x) => x.ano === a && x.mes === m);
+    trocarAba(S.aba === "importar" ? "painel" : S.aba);
+  });
+  $("#btnImprimir").onclick = () => window.print();
+
+  /* =================== PAINEL =================== */
+  async function rPainel() {
+    const m = S.sel, ant = mesAnterior(m);
+    const locais = await locaisDe(m.ano, m.mes);
+    const prod = prodDoMes(m.ano, m.mes);
+    const variacao = (atual, antes, invertido, ehPct) => {
+      if (!ant || atual == null || antes == null) return "";
+      const d = atual - antes;
+      if (Math.abs(d) < 0.05) return `<div class="var">= ${curtoMes(ant.ano, ant.mes)}</div>`;
+      const bom = invertido ? d < 0 : d > 0;
+      const txt = ehPct ? fmtPct(Math.abs(d)).replace("%", " p.p.") : fmt(Math.abs(d));
+      return `<div class="var"><span class="${bom ? "sobe" : "desce"}">${d > 0 ? "▲" : "▼"} ${txt}</span> vs ${curtoMes(ant.ano, ant.mes)}</div>`;
+    };
+    const kpi = (rot, val, varh, dest) => `<div class="kpi ${dest ? "destaque" : ""}"><div class="rot">${rot}</div><div class="val">${val}</div>${varh || ""}</div>`;
+    const pa = pctAtend(m), ps = pctSla(m);
+    conteudo.innerHTML = `
+      <div class="cabecalho-pag"><h2>Painel — ${nomeMes(m.ano, m.mes)}</h2>
+        ${m.origem === "dados" ? '<span class="selo info">calculado das abas DADOS</span>' : '<span class="selo neutro">valores da aba de resumo do mês</span>'}</div>
+      <div class="kpis">
+        ${kpi("Chamados abertos", fmt(m.abertos), variacao(m.abertos, ant && ant.abertos), true)}
+        ${kpi("Atendidos (fechados)", fmt(m.atendidos), variacao(m.atendidos, ant && ant.atendidos))}
+        ${kpi("Pendentes (em resolução)", fmt(m.pendentes), variacao(m.pendentes, ant && ant.pendentes, true))}
+        ${kpi("% Atendimento", fmtPct(pa), variacao(pa, ant && pctAtend(ant), false, true), true)}
+        ${kpi("SLA cumprido", fmt(m.sla_ok), variacao(m.sla_ok, ant && ant.sla_ok))}
+        ${kpi("SLA não cumprido", fmt(m.sla_not), variacao(m.sla_not, ant && ant.sla_not, true))}
+        ${kpi("Sem SLA", fmt(m.sem_sla))}
+        ${kpi("% SLA", fmtPct(ps), variacao(ps, ant && pctSla(ant), false, true), true)}
+      </div>
+      <div class="grade g2">
+        <div class="cartao"><h3>Tipos de serviço</h3><div class="sub">Quantidade de chamados por tipo no mês</div><div class="grafico"><canvas id="gTipos"></canvas></div></div>
+        <div class="cartao"><h3>Situação do SLA</h3><div class="sub">Chamados fechados dentro e fora do prazo</div><div class="grafico"><canvas id="gSla"></canvas></div></div>
+        <div class="cartao"><h3>Locais com mais chamados</h3><div class="sub">Os 12 locais com mais chamados abertos — atendidos e pendentes</div>
+          <div class="legenda-simples"><span><i style="background:${COR_ATEND}"></i>Atendidos</span><span><i style="background:${COR_PEND}"></i>Pendentes</span></div>
+          <div class="grafico medio"><canvas id="gLocais"></canvas></div></div>
+        <div class="cartao"><h3>Produtividade da equipe</h3><div class="sub">Chamados atendidos por colaborador ${prod.length ? "" : "— sem dados para este mês"}</div><div class="grafico medio"><canvas id="gProd"></canvas></div></div>
+      </div>`;
+
+    const tipos = Object.entries(m.tipos || {}).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+    grafico($("#gTipos"), { type: "bar", data: { labels: tipos.map((t) => t[0]), datasets: [{ label: "Chamados", data: tipos.map((t) => t[1]), backgroundColor: COR_ATEND, ...barraOpts }] },
+      options: { indexAxis: "y", plugins: { legend: { display: false } }, scales: { y: { grid: { display: false } }, x: { beginAtZero: true } } } });
+
+    const slaDados = [["Cumprido", m.sla_ok, COR_ATEND], ["Não cumprido", m.sla_not, COR_PEND], ["Sem SLA", m.sem_sla, COR_SEM]].filter((x) => x[1] != null);
+    grafico($("#gSla"), { type: "doughnut", data: { labels: slaDados.map((x) => x[0]), datasets: [{ data: slaDados.map((x) => x[1]), backgroundColor: slaDados.map((x) => x[2]), borderColor: "#fff", borderWidth: 2 }] },
+      options: { cutout: "62%", plugins: { legend: { position: "right", labels: { boxWidth: 14, padding: 16 } }, tooltip: { callbacks: { label: (c) => ` ${c.label}: ${fmt(c.raw)} (${fmtPct(pct(c.raw, slaDados.reduce((s, x) => s + (x[1] || 0), 0)))})` } } } } });
+
+    const top = [...locais].filter((l) => l.abertos).sort((a, b) => b.abertos - a.abertos).slice(0, 12);
+    grafico($("#gLocais"), { type: "bar", data: { labels: top.map((l) => l.local), datasets: [
+      { label: "Atendidos", data: top.map((l) => l.atendidos), backgroundColor: COR_ATEND, ...barraOpts, borderSkipped: false, borderRadius: 0, borderColor: "#fff", borderWidth: { right: 2 } },
+      { label: "Pendentes", data: top.map((l) => l.pendentes), backgroundColor: COR_PEND, ...barraOpts, borderSkipped: "start" }] },
+      options: { indexAxis: "y", plugins: { legend: { display: false } }, scales: { x: { stacked: true, beginAtZero: true }, y: { stacked: true, grid: { display: false } } } } });
+
+    grafico($("#gProd"), { type: "bar", data: { labels: prod.map((p) => p.colaborador), datasets: [{ label: "Chamados", data: prod.map((p) => p.quantidade), backgroundColor: COR_ATEND, ...barraOpts }] },
+      options: { indexAxis: "y", plugins: { legend: { display: false } }, scales: { y: { grid: { display: false }, ticks: { font: { size: 12 } } }, x: { beginAtZero: true } } } });
+  }
+
+  /* =================== LOCAIS =================== */
+  async function rLocais() {
+    const m = S.sel; const locais = await locaisDe(m.ano, m.mes);
+    const temChamados = m.origem === "dados";
+    conteudo.innerHTML = `<div class="cabecalho-pag"><h2>Chamados por Local — ${nomeMes(m.ano, m.mes)}</h2>
+      <button class="sem-imprimir" id="csvLocais">⬇ Baixar (Excel/CSV)</button></div>
+      <div class="cartao"><div class="sub">Clique no cabeçalho para ordenar${temChamados ? " · clique em um local para ver os detalhes" : ""}. Metas: atendimento ${META_AT}% · SLA ${META_SLA}%.</div><div id="tabLocais"></div></div>`;
+    const tot = locais.reduce((t, l) => { ["abertos", "atendidos", "pendentes", "sla_ok", "sla_not"].forEach((k) => (t[k] += l[k] || 0)); return t; }, { abertos: 0, atendidos: 0, pendentes: 0, sla_ok: 0, sla_not: 0 });
+    tabela($("#tabLocais"), {
+      colunas: [
+        { t: "Local", k: "local", fmt: (l) => `<b>${esc(l.local)}</b>` },
+        { t: "Abertos", k: "abertos", num: 1, fmt: (l) => fmt(l.abertos) },
+        { t: "Atendidos", k: "atendidos", num: 1, fmt: (l) => fmt(l.atendidos) },
+        { t: "Pendentes", k: "pendentes", num: 1, fmt: (l) => fmt(l.pendentes) },
+        { t: "% Atend.", k: "pa", num: 1, valor: pctAtend, fmt: (l) => seloPct(pctAtend(l), META_AT) },
+        { t: "SLA OK", k: "sla_ok", num: 1, fmt: (l) => fmt(l.sla_ok) },
+        { t: "SLA não cumprido", k: "sla_not", num: 1, fmt: (l) => fmt(l.sla_not) },
+        { t: "% SLA", k: "ps", num: 1, valor: pctSla, fmt: (l) => seloPct(pctSla(l), META_SLA) },
+      ],
+      linhas: locais, ordemInicial: 1,
+      rodape: { local: "TOTAL", abertos: fmt(tot.abertos), atendidos: fmt(tot.atendidos), pendentes: fmt(tot.pendentes), pa: fmtPct(pctAtend(tot)), sla_ok: fmt(tot.sla_ok), sla_not: fmt(tot.sla_not), ps: fmtPct(pctSla(tot)) },
+      aoClicar: (l) => detalheLocal(m, l),
+    });
+    $("#csvLocais").onclick = () => baixarCSV(`chamados_por_local_${m.ano}-${String(m.mes).padStart(2, "0")}.csv`,
+      ["Local", "Abertos", "Atendidos", "Pendentes", "% Atendimento", "SLA OK", "SLA não cumprido", "% SLA", ...Object.keys(m.tipos || {})],
+      locais.map((l) => [l.local, l.abertos, l.atendidos, l.pendentes, fmtPct(pctAtend(l)), l.sla_ok, l.sla_not, fmtPct(pctSla(l)), ...Object.keys(m.tipos || {}).map((t) => (l.tipos || {})[t] || 0)]));
+  }
+
+  async function detalheLocal(m, l) {
+    const tipos = Object.entries(l.tipos || {}).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+    let lista = "";
+    if (m.origem === "dados") {
+      const ch = (await chamadosDe(m.ano, m.mes)).filter((c) => c.local === l.local);
+      const eds = {}; ch.forEach((c) => (eds[c.edificio] = (eds[c.edificio] || 0) + 1));
+      lista = `<h3 style="margin-top:18px">Edifícios</h3><div class="tabela-wrap" style="max-height:260px"><table><thead><tr><th>Edifício</th><th class="num">Chamados</th></tr></thead><tbody>
+        ${Object.entries(eds).sort((a, b) => b[1] - a[1]).map(([e, n]) => `<tr><td>${esc(e)}</td><td class="num">${n}</td></tr>`).join("")}</tbody></table></div>
+        <h3 style="margin-top:18px">Chamados pendentes (${ch.filter((c) => c.estado !== "Fechado").length})</h3><div class="tabela-wrap" style="max-height:300px"><table><thead><tr><th>Tipo</th><th>Edifício</th><th>SLA</th></tr></thead><tbody>
+        ${ch.filter((c) => c.estado !== "Fechado").map((c) => `<tr><td>${esc(c.tipo)}</td><td>${esc(c.edificio)}</td><td>${esc(c.sla)}</td></tr>`).join("") || '<tr><td colspan="3" class="mudo">Nenhum pendente.</td></tr>'}</tbody></table></div>`;
+    }
+    abrirModal(`<h2>${esc(l.local)} — ${nomeMes(m.ano, m.mes)}</h2>
+      <div class="kpis" style="margin-top:14px">
+        <div class="kpi"><div class="rot">Abertos</div><div class="val">${fmt(l.abertos)}</div></div>
+        <div class="kpi"><div class="rot">Atendidos</div><div class="val">${fmt(l.atendidos)}</div></div>
+        <div class="kpi"><div class="rot">Pendentes</div><div class="val">${fmt(l.pendentes)}</div></div>
+        <div class="kpi"><div class="rot">% SLA</div><div class="val">${fmtPct(pctSla(l))}</div></div></div>
+      <h3>Tipos de serviço</h3><div class="grafico" style="height:${Math.max(160, tipos.length * 38)}px"><canvas id="gDet"></canvas></div>${lista}`);
+    grafico($("#gDet"), { type: "bar", data: { labels: tipos.map((t) => t[0]), datasets: [{ label: "Chamados", data: tipos.map((t) => t[1]), backgroundColor: COR_ATEND, ...barraOpts }] },
+      options: { indexAxis: "y", plugins: { legend: { display: false } }, scales: { y: { grid: { display: false } }, x: { beginAtZero: true, ticks: { precision: 0 } } } } });
+  }
+
+  /* =================== SLA =================== */
+  async function rSla() {
+    const m = S.sel; const locais = (await locaisDe(m.ano, m.mes)).filter((l) => (l.sla_ok || 0) + (l.sla_not || 0) > 0);
+    const ord = [...locais].sort((a, b) => pctSla(a) - pctSla(b));
+    const abaixo = ord.filter((l) => pctSla(l) < META_SLA);
+    conteudo.innerHTML = `<div class="cabecalho-pag"><h2>SLA — ${nomeMes(m.ano, m.mes)}</h2></div>
+      <div class="kpis">
+        <div class="kpi destaque"><div class="rot">% SLA geral</div><div class="val">${fmtPct(pctSla(m))}</div><div class="var">meta ${META_SLA}%</div></div>
+        <div class="kpi"><div class="rot">Fechados com SLA</div><div class="val">${fmt((m.sla_ok || 0) + (m.sla_not || 0))}</div></div>
+        <div class="kpi"><div class="rot">SLA cumprido</div><div class="val">${fmt(m.sla_ok)}</div></div>
+        <div class="kpi"><div class="rot">SLA não cumprido</div><div class="val">${fmt(m.sla_not)}</div></div>
+        <div class="kpi"><div class="rot">Sem SLA</div><div class="val">${fmt(m.sem_sla)}</div></div>
+        <div class="kpi"><div class="rot">Locais abaixo da meta</div><div class="val">${abaixo.length}</div><div class="var">de ${locais.length}</div></div>
+      </div>
+      <div class="grade g2">
+        <div class="cartao"><h3>% de SLA cumprido por local</h3><div class="sub">Do pior para o melhor</div>
+          <div class="legenda-simples"><span><i style="background:${COR_ATEND}"></i>Na meta (≥ ${META_SLA}%)</span><span><i style="background:${COR_RUIM}"></i>Abaixo da meta</span></div>
+          <div class="grafico" style="height:${Math.max(300, ord.length * 26 + 40)}px"><canvas id="gSlaLoc"></canvas></div></div>
+        <div class="cartao"><h3>Tabela de SLA</h3><div class="sub">Clique no cabeçalho para ordenar</div><div id="tabSla"></div></div>
+      </div>`;
+    grafico($("#gSlaLoc"), { type: "bar", data: { labels: ord.map((l) => l.local), datasets: [{ label: "% SLA", data: ord.map((l) => +pctSla(l).toFixed(2)), backgroundColor: ord.map((l) => (pctSla(l) >= META_SLA ? COR_ATEND : COR_RUIM)), ...barraOpts }] },
+      options: { indexAxis: "y", plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => { const l = ord[c.dataIndex]; return ` ${fmtPct(c.raw)} — ${fmt(l.sla_ok)} cumpridos de ${fmt(l.sla_ok + l.sla_not)}`; } } } },
+        scales: { x: { min: 0, max: 100, ticks: { callback: (v) => v + "%" } }, y: { grid: { display: false }, ticks: { font: { size: 12 } } } } } });
+    tabela($("#tabSla"), {
+      colunas: [
+        { t: "Local", k: "local", fmt: (l) => `<b>${esc(l.local)}</b>` },
+        { t: "Fechados", k: "f", num: 1, valor: (l) => l.sla_ok + l.sla_not, fmt: (l) => fmt(l.sla_ok + l.sla_not) },
+        { t: "SLA OK", k: "sla_ok", num: 1, fmt: (l) => fmt(l.sla_ok) },
+        { t: "Não cumprido", k: "sla_not", num: 1, fmt: (l) => fmt(l.sla_not) },
+        { t: "% SLA", k: "ps", num: 1, valor: pctSla, fmt: (l) => seloPct(pctSla(l), META_SLA) },
+      ], linhas: locais, ordemInicial: 4,
+    });
+  }
+
+  /* =================== TIPOS =================== */
+  async function rTipos() {
+    const m = S.sel; const locais = (await locaisDe(m.ano, m.mes)).filter((l) => l.abertos || Object.values(l.tipos || {}).some((v) => v));
+    const nomesTipos = Object.keys(m.tipos || {}).length ? Object.keys(m.tipos) : [...new Set(locais.flatMap((l) => Object.keys(l.tipos || {})))];
+    const tot = Object.values(m.tipos || {}).reduce((s, v) => s + (v || 0), 0);
+    const ordT = [...nomesTipos].sort((a, b) => (m.tipos[b] || 0) - (m.tipos[a] || 0));
+    conteudo.innerHTML = `<div class="cabecalho-pag"><h2>Tipos de Serviço — ${nomeMes(m.ano, m.mes)}</h2><button class="sem-imprimir" id="csvTipos">⬇ Baixar (Excel/CSV)</button></div>
+      <div class="grade g2">
+        <div class="cartao"><h3>Consolidado do mês</h3><div class="sub">Total: ${fmt(tot)} chamados</div><div class="grafico"><canvas id="gT"></canvas></div></div>
+        <div class="cartao"><h3>Participação</h3><div class="sub">% de cada tipo no total</div><div id="tabT"></div></div>
+      </div>
+      <div class="cartao" style="margin-top:18px"><h3>Tipos de serviço por local</h3><div class="sub">Quanto mais escura a célula, mais chamados</div><div id="matriz"></div></div>`;
+    grafico($("#gT"), { type: "bar", data: { labels: ordT, datasets: [{ label: "Chamados", data: ordT.map((t) => m.tipos[t] || 0), backgroundColor: COR_ATEND, ...barraOpts }] },
+      options: { plugins: { legend: { display: false } }, scales: { x: eixoX(), y: { beginAtZero: true } } } });
+    tabela($("#tabT"), { colunas: [{ t: "Tipo", k: "t" }, { t: "Chamados", k: "v", num: 1, fmt: (r) => fmt(r.v) }, { t: "%", k: "p", num: 1, fmt: (r) => fmtPct(r.p) }],
+      linhas: ordT.map((t) => ({ t, v: m.tipos[t] || 0, p: pct(m.tipos[t] || 0, tot) })), rodape: { t: "TOTAL", v: fmt(tot), p: "100%" } });
+    const max = Math.max(1, ...locais.flatMap((l) => ordT.map((t) => (l.tipos || {})[t] || 0)));
+    const rampa = ["#ffffff", "#eef6e3", "#d9ecc2", "#b9dc8f", "#92c65a", "#6fae2d", "#548d1c", "#3f6d13"];
+    const corCel = (v) => { if (!v) return "background:#fff;color:#b5bcc7"; const i = Math.min(rampa.length - 1, 1 + Math.floor((v / max) * (rampa.length - 2))); return `background:${rampa[i]};color:${i >= 5 ? "#fff" : "#191919"}`; };
+    tabela($("#matriz"), {
+      colunas: [{ t: "Local", k: "local", fmt: (l) => `<b>${esc(l.local)}</b>` }, ...ordT.map((t) => ({ t, k: t, num: 1, valor: (l) => (l.tipos || {})[t] || 0, cls: "calor", estilo: (l) => corCel((l.tipos || {})[t] || 0), fmt: (l) => fmt((l.tipos || {})[t] || 0) })),
+        { t: "Total", k: "_t", num: 1, valor: (l) => Object.values(l.tipos || {}).reduce((s, v) => s + v, 0), fmt: (l) => `<b>${fmt(Object.values(l.tipos || {}).reduce((s, v) => s + v, 0))}</b>` }],
+      linhas: locais, ordemInicial: ordT.length + 1,
+    });
+    $("#csvTipos").onclick = () => baixarCSV(`tipos_servico_${m.ano}-${String(m.mes).padStart(2, "0")}.csv`, ["Local", ...ordT, "Total"],
+      locais.map((l) => [l.local, ...ordT.map((t) => (l.tipos || {})[t] || 0), Object.values(l.tipos || {}).reduce((s, v) => s + v, 0)]));
+  }
+
+  /* =================== PRODUTIVIDADE =================== */
+  async function rProducao() {
+    if (!S.producao.length) return semDados();
+    const mesesProd = [...new Set(S.producao.map((p) => chave(p.ano, p.mes)))].sort((a, b) => b - a);
+    let k = S.sel && mesesProd.includes(chave(S.sel.ano, S.sel.mes)) ? chave(S.sel.ano, S.sel.mes) : mesesProd[0];
+    const colabs = [...new Set(S.producao.map((p) => p.colaborador))].sort();
+    conteudo.innerHTML = `<div class="cabecalho-pag"><h2>Produtividade da Manutenção</h2>
+        <label>Mês: <select id="pMes">${mesesProd.map((c) => `<option value="${c}">${nomeMes(Math.floor(c / 100), c % 100)}</option>`).join("")}</select></label></div>
+      <div class="kpis" id="pKpis"></div>
+      <div class="grade g2">
+        <div class="cartao"><h3>Chamados por colaborador</h3><div class="sub" id="pSub"></div><div class="grafico medio" id="pBox"><canvas id="gP"></canvas></div></div>
+        <div class="cartao"><h3>Ranking do mês</h3><div class="sub">Participação de cada colaborador no total</div><div id="tabP"></div></div>
+      </div>
+      <div class="cartao" style="margin-top:18px"><h3>Evolução por colaborador</h3>
+        <div class="filtros"><select id="pColab"><option value="">Equipe (total)</option>${colabs.map((c) => `<option>${esc(c)}</option>`).join("")}</select></div>
+        <div class="grafico"><canvas id="gPE"></canvas></div></div>
+      <div class="cartao" style="margin-top:18px"><h3>Quadro mês a mês</h3><div class="sub">Últimos 12 meses com produtividade registrada</div><div id="tabPM"></div></div>`;
+    $("#pMes").value = k;
+    let gP = null, gPE = null;
+    const desenharMes = () => {
+      const a = Math.floor(k / 100), m = k % 100, itens = prodDoMes(a, m);
+      const tot = itens.reduce((s, i) => s + i.quantidade, 0), ativos = itens.filter((i) => i.quantidade > 0);
+      $("#pKpis").innerHTML = `<div class="kpi destaque"><div class="rot">Chamados atendidos</div><div class="val">${fmt(tot)}</div></div>
+        <div class="kpi"><div class="rot">Colaboradores</div><div class="val">${ativos.length}</div></div>
+        <div class="kpi"><div class="rot">Média por colaborador</div><div class="val">${fmt(ativos.length ? Math.round(tot / ativos.length) : 0)}</div></div>
+        <div class="kpi"><div class="rot">Maior produção</div><div class="val" style="font-size:1.2rem">${esc(itens[0] ? itens[0].colaborador : "—")}</div><div class="var">${itens[0] ? fmt(itens[0].quantidade) + " chamados" : ""}</div></div>`;
+      $("#pSub").textContent = nomeMes(a, m);
+      $("#pBox").style.height = Math.max(300, itens.length * 30 + 40) + "px";
+      if (gP) gP.destroy();
+      gP = grafico($("#gP"), { type: "bar", data: { labels: itens.map((i) => i.colaborador), datasets: [{ label: "Chamados", data: itens.map((i) => i.quantidade), backgroundColor: COR_ATEND, ...barraOpts }] },
+        options: { indexAxis: "y", plugins: { legend: { display: false } }, scales: { y: { grid: { display: false }, ticks: { font: { size: 12 } } }, x: { beginAtZero: true } } } });
+      tabela($("#tabP"), { colunas: [{ t: "#", k: "pos", num: 1 }, { t: "Colaborador", k: "colaborador" }, { t: "Chamados", k: "quantidade", num: 1, fmt: (i) => fmt(i.quantidade) }, { t: "%", k: "p", num: 1, valor: (i) => pct(i.quantidade, tot), fmt: (i) => fmtPct(pct(i.quantidade, tot)) }, { t: "Obs.", k: "obs", fmt: (i) => esc(i.obs || "") }],
+        linhas: itens.map((i, n) => ({ ...i, pos: n + 1 })), rodape: { colaborador: "TOTAL", quantidade: fmt(tot), p: "100%" } });
+    };
+    const desenharEvol = () => {
+      const c = $("#pColab").value;
+      const ks = [...mesesProd].sort((a, b) => a - b);
+      const vals = ks.map((kk) => S.producao.filter((p) => chave(p.ano, p.mes) === kk && (!c || p.colaborador === c)).reduce((s, p) => s + p.quantidade, 0));
+      if (gPE) gPE.destroy();
+      gPE = grafico($("#gPE"), { type: "line", data: { labels: ks.map((kk) => curtoMes(Math.floor(kk / 100), kk % 100)), datasets: [{ label: c || "Equipe", data: vals, borderColor: COR_ATEND, backgroundColor: COR_ATEND, borderWidth: 2, pointRadius: 4, pointHoverRadius: 6, tension: 0.25 }] },
+        options: { interaction: { mode: "index", intersect: false }, plugins: { legend: { display: false } }, scales: { x: eixoX(), y: { beginAtZero: true } } } });
+    };
+    const ult = [...mesesProd].slice(0, 12).sort((a, b) => a - b);
+    const linhasPM = colabs.map((c) => { const o = { colaborador: c }; let t = 0; ult.forEach((kk) => { const p = S.producao.find((x) => chave(x.ano, x.mes) === kk && x.colaborador === c); o[kk] = p ? p.quantidade : null; t += p ? p.quantidade : 0; }); o.total = t; return o; }).filter((o) => o.total > 0 || ult.some((kk) => o[kk] != null));
+    tabela($("#tabPM"), { colunas: [{ t: "Colaborador", k: "colaborador" }, ...ult.map((kk) => ({ t: curtoMes(Math.floor(kk / 100), kk % 100), k: kk, num: 1, fmt: (o) => (o[kk] == null ? '<span class="mudo">—</span>' : fmt(o[kk])) })), { t: "Total", k: "total", num: 1, fmt: (o) => `<b>${fmt(o.total)}</b>` }],
+      linhas: linhasPM, ordemInicial: ult.length + 1 });
+    $("#pMes").onchange = (e) => { k = +e.target.value; desenharMes(); };
+    $("#pColab").onchange = desenharEvol;
+    desenharMes(); desenharEvol();
+  }
+
+  /* =================== EVOLUÇÃO =================== */
+  async function rEvolucao() {
+    const anos = [...new Set(S.meses.map((m) => m.ano))].sort((a, b) => b - a);
+    let ano = S.sel ? S.sel.ano : anos[0];
+    conteudo.innerHTML = `<div class="cabecalho-pag"><h2>Evolução mês a mês</h2>
+      <label>Ano: <select id="eAno">${anos.map((a) => `<option>${a}</option>`).join("")}</select></label>
+      <button class="sem-imprimir" id="csvEvol">⬇ Baixar (Excel/CSV)</button></div>
+      <div class="kpis" id="eKpis"></div>
+      <div class="grade g2">
+        <div class="cartao"><h3>Chamados por mês</h3><div class="legenda-simples"><span><i style="background:${COR_ATEND}"></i>Atendidos</span><span><i style="background:${COR_PEND}"></i>Pendentes</span></div><div class="grafico"><canvas id="gE1"></canvas></div></div>
+        <div class="cartao"><h3>% Atendimento e % SLA</h3><div class="legenda-simples"><span><i style="background:${COR_ATEND}"></i>% Atendimento</span><span><i style="background:${COR_PEND}"></i>% SLA</span></div><div class="grafico"><canvas id="gE2"></canvas></div></div>
+      </div>
+      <div class="cartao" style="margin-top:18px"><h3>Resumo do ano</h3><div id="tabE"></div></div>
+      <div class="cartao" style="margin-top:18px"><h3>Chamados abertos por local, mês a mês</h3><div class="sub">Clique no cabeçalho para ordenar</div><div id="tabEL"></div></div>`;
+    $("#eAno").value = ano;
+    const desenhar = async () => {
+      limparGraficos();
+      const ms = S.meses.filter((m) => m.ano === ano).sort((a, b) => a.mes - b.mes);
+      const t = ms.reduce((s, m) => { ["abertos", "atendidos", "pendentes", "sla_ok", "sla_not"].forEach((k) => (s[k] += m[k] || 0)); return s; }, { abertos: 0, atendidos: 0, pendentes: 0, sla_ok: 0, sla_not: 0 });
+      $("#eKpis").innerHTML = `<div class="kpi destaque"><div class="rot">Abertos no ano</div><div class="val">${fmt(t.abertos)}</div><div class="var">${ms.length} mês(es)</div></div>
+        <div class="kpi"><div class="rot">Média por mês</div><div class="val">${fmt(ms.length ? Math.round(t.abertos / ms.length) : 0)}</div></div>
+        <div class="kpi"><div class="rot">% Atendimento no ano</div><div class="val">${fmtPct(pctAtend(t))}</div></div>
+        <div class="kpi"><div class="rot">% SLA no ano</div><div class="val">${fmtPct(pctSla(t))}</div></div>`;
+      const rot = ms.map((m) => MESES[m.mes - 1].slice(0, 3));
+      grafico($("#gE1"), { type: "bar", data: { labels: rot, datasets: [
+        { label: "Atendidos", data: ms.map((m) => m.atendidos), backgroundColor: COR_ATEND, borderRadius: 0, maxBarThickness: 46, borderColor: "#fff", borderWidth: { top: 2 } },
+        { label: "Pendentes", data: ms.map((m) => m.pendentes), backgroundColor: COR_PEND, borderRadius: 4, maxBarThickness: 46 }] },
+        options: { interaction: { mode: "index", intersect: false }, plugins: { legend: { display: false }, tooltip: { callbacks: { footer: (it) => "Abertos: " + fmt(ms[it[0].dataIndex].abertos) } } }, scales: { x: { stacked: true, grid: { display: false } }, y: { stacked: true, beginAtZero: true } } } });
+      const linha = (label, data, cor) => ({ label, data, borderColor: cor, backgroundColor: cor, borderWidth: 2, pointRadius: 4, pointHoverRadius: 6, tension: 0.25, spanGaps: true });
+      grafico($("#gE2"), { type: "line", data: { labels: rot, datasets: [linha("% Atendimento", ms.map((m) => round(pctAtend(m))), COR_ATEND), linha("% SLA", ms.map((m) => round(pctSla(m))), COR_PEND)] },
+        options: { interaction: { mode: "index", intersect: false }, plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => ` ${c.dataset.label}: ${fmtPct(c.raw)}` } } }, scales: { x: { grid: { display: false } }, y: { min: 0, max: 100, ticks: { callback: (v) => v + "%" } } } } });
+      tabela($("#tabE"), { colunas: [
+        { t: "Mês", k: "mes", fmt: (m) => `<b>${MESES[m.mes - 1]}</b> ${m.origem === "dados" ? "" : '<span class="selo neutro">resumo</span>'}` },
+        { t: "Abertos", k: "abertos", num: 1, fmt: (m) => fmt(m.abertos) }, { t: "Atendidos", k: "atendidos", num: 1, fmt: (m) => fmt(m.atendidos) },
+        { t: "Pendentes", k: "pendentes", num: 1, fmt: (m) => fmt(m.pendentes) }, { t: "% Atend.", k: "pa", num: 1, valor: pctAtend, fmt: (m) => seloPct(pctAtend(m), META_AT) },
+        { t: "SLA OK", k: "sla_ok", num: 1, fmt: (m) => fmt(m.sla_ok) }, { t: "SLA não cumprido", k: "sla_not", num: 1, fmt: (m) => fmt(m.sla_not) },
+        { t: "Sem SLA", k: "sem_sla", num: 1, fmt: (m) => fmt(m.sem_sla) }, { t: "% SLA", k: "ps", num: 1, valor: pctSla, fmt: (m) => seloPct(pctSla(m), META_SLA) }],
+        linhas: ms, rodape: { mes: "TOTAL", abertos: fmt(t.abertos), atendidos: fmt(t.atendidos), pendentes: fmt(t.pendentes), pa: fmtPct(pctAtend(t)), sla_ok: fmt(t.sla_ok), sla_not: fmt(t.sla_not), ps: fmtPct(pctSla(t)) } });
+      const ls = await DB.obterLocaisAno(ano);
+      const nomes = [...new Set(ls.map((l) => l.local))];
+      const linhasL = nomes.map((n) => { const o = { local: n, total: 0 }; ms.forEach((m) => { const x = ls.find((l) => l.local === n && l.mes === m.mes); o[m.mes] = x ? x.abertos : null; o.total += x ? x.abertos || 0 : 0; }); return o; });
+      tabela($("#tabEL"), { colunas: [{ t: "Local", k: "local", fmt: (o) => `<b>${esc(o.local)}</b>` }, ...ms.map((m) => ({ t: MESES[m.mes - 1].slice(0, 3), k: m.mes, num: 1, fmt: (o) => fmt(o[m.mes]) })), { t: "Total", k: "total", num: 1, fmt: (o) => `<b>${fmt(o.total)}</b>` }], linhas: linhasL, ordemInicial: ms.length + 1 });
+      $("#csvEvol").onclick = () => baixarCSV(`evolucao_${ano}.csv`, ["Mês", "Abertos", "Atendidos", "Pendentes", "% Atendimento", "SLA OK", "SLA não cumprido", "Sem SLA", "% SLA"],
+        ms.map((m) => [MESES[m.mes - 1], m.abertos, m.atendidos, m.pendentes, fmtPct(pctAtend(m)), m.sla_ok, m.sla_not, m.sem_sla, fmtPct(pctSla(m))]));
+    };
+    $("#eAno").onchange = (e) => { ano = +e.target.value; desenhar(); };
+    await desenhar();
+  }
+  const round = (v) => (v == null ? null : Math.round(v * 100) / 100);
+
+  /* =================== LISTA DE CHAMADOS =================== */
+  async function rChamados() {
+    const m = S.sel;
+    if (m.origem !== "dados") {
+      conteudo.innerHTML = `<div class="cartao vazio"><div class="grande">Lista detalhada indisponível para ${nomeMes(m.ano, m.mes)}</div>
+        <p>Este mês foi importado da aba de resumo (MANUTENÇÂO ${MESES[m.mes - 1].toUpperCase()}), que só tem os totais.<br>
+        A lista chamado a chamado existe para os meses enviados com as abas DADOS preenchidas.</p></div>`;
+      return;
+    }
+    const ch = await chamadosDe(m.ano, m.mes);
+    const uniq = (k) => [...new Set(ch.map((c) => c[k]).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+    const opt = (lista) => lista.map((v) => `<option>${esc(v)}</option>`).join("");
+    conteudo.innerHTML = `<div class="cabecalho-pag"><h2>Lista de Chamados — ${nomeMes(m.ano, m.mes)}</h2><button class="sem-imprimir" id="csvCh">⬇ Baixar filtrados (Excel/CSV)</button></div>
+      <div class="cartao">
+        <div class="filtros">
+          <input type="search" id="fBusca" placeholder="Buscar edifício ou tipo…" style="min-width:260px" />
+          <select id="fLocal"><option value="">Todos os locais</option>${opt(uniq("local"))}</select>
+          <select id="fServ"><option value="">Todos os tipos</option>${opt(uniq("servico"))}</select>
+          <select id="fEst"><option value="">Todas as situações</option>${opt(uniq("estado"))}</select>
+          <select id="fSla"><option value="">Todo SLA</option>${opt(uniq("sla"))}</select>
+          <select id="fRes"><option value="">Toda resolução</option>${opt(uniq("resolucao"))}</select>
+          <button id="fLimpar">Limpar</button>
+          <span class="mudo" id="fConta"></span>
+        </div>
+        <div id="tabCh"></div>
+      </div>`;
+    let filtrados = ch;
+    const aplicar = () => {
+      const b = Parser.norm($("#fBusca").value), l = $("#fLocal").value, s = $("#fServ").value, e = $("#fEst").value, sl = $("#fSla").value, r = $("#fRes").value;
+      filtrados = ch.filter((c) => (!l || c.local === l) && (!s || c.servico === s) && (!e || c.estado === e) && (!sl || c.sla === sl) && (!r || c.resolucao === r) && (!b || Parser.norm(c.edificio + " " + c.tipo).includes(b)));
+      $("#fConta").textContent = `${fmt(filtrados.length)} de ${fmt(ch.length)} chamados`;
+      const LIM = 3000;
+      tabela($("#tabCh"), { colunas: [
+        { t: "Nº", k: "linha", num: 1 }, { t: "Local", k: "local" }, { t: "Edifício", k: "edificio" }, { t: "Tipo de serviço", k: "servico" },
+        { t: "Tipo (completo)", k: "tipo", fmt: (c) => `<span class="mudo">${esc(String(c.tipo).replace(/^INFRAESTRUTURA DE TRANSPORTES - /i, ""))}</span>` },
+        { t: "Situação", k: "estado", fmt: (c) => `<span class="selo ${c.estado === "Fechado" ? "bom" : "ruim"}">${esc(c.estado)}</span>` },
+        { t: "Resolução", k: "resolucao" },
+        { t: "SLA", k: "sla", fmt: (c) => `<span class="selo ${c.sla === "Cumprido" ? "bom" : c.sla === "Não cumprido" ? "ruim" : "neutro"}">${esc(c.sla || "—")}</span>` }],
+        linhas: filtrados.slice(0, LIM) });
+      if (filtrados.length > LIM) $("#tabCh").insertAdjacentHTML("beforeend", `<div class="aviso info">Mostrando os primeiros ${LIM}. Use os filtros ou baixe o CSV para ver todos.</div>`);
+    };
+    ["fBusca", "fLocal", "fServ", "fEst", "fSla", "fRes"].forEach((id) => $("#" + id).addEventListener("input", aplicar));
+    $("#fLimpar").onclick = () => { ["fBusca", "fLocal", "fServ", "fEst", "fSla", "fRes"].forEach((id) => ($("#" + id).value = "")); aplicar(); };
+    $("#csvCh").onclick = () => baixarCSV(`chamados_${m.ano}-${String(m.mes).padStart(2, "0")}.csv`, ["Nº", "Local", "Edifício", "Tipo de serviço", "Tipo", "Situação", "Resolução", "SLA"],
+      filtrados.map((c) => [c.linha, c.local, c.edificio, c.servico, c.tipo, c.estado, c.resolucao, c.sla]));
+    aplicar();
+  }
+
+  /* =================== IMPORTAR =================== */
+  async function lerArquivo(file) {
+    if (!window.XLSX) throw new Error("A biblioteca de leitura de planilhas não carregou. Verifique a internet e recarregue a página.");
+    const wb = XLSX.read(await file.arrayBuffer(), { type: "array", cellFormula: true, cellDates: false });
+    const abas = {};
+    wb.SheetNames.forEach((n) => {
+      const ws = wb.Sheets[n];
+      let grid = [], formulas = 0;
+      if (ws["!ref"]) {
+        const rg = XLSX.utils.decode_range(ws["!ref"]); rg.s.r = 0; rg.s.c = 0;
+        grid = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null, blankrows: true, range: rg });
+        formulas = Object.keys(ws).filter((k) => k[0] !== "!" && ws[k] && ws[k].f).length;
+      }
+      abas[n] = { grid, formulas };
+    });
+    return abas;
+  }
+
+  async function rImportar() {
+    const envios = await DB.listarEnvios().catch(() => []);
+    conteudo.innerHTML = `<div class="cabecalho-pag"><h2>Importar planilha</h2></div>
+      <div class="cartao">
+        <label class="soltar" id="soltar"><input type="file" id="arq" accept=".xlsx,.xlsm,.xls" class="oculto" />
+          <div class="grande">📄 Clique aqui ou arraste a planilha</div>
+          <div class="mudo">Relatório de Chamados (.xlsx). O sistema lê as abas MANUTENÇÂO &lt;MÊS&gt;, DADOS, DADOS SLA NOT, DADOS - TIPO DE SERVIÇO e PROD. MANUTENÇÃO.</div>
+        </label>
+        <div id="previa"></div>
+      </div>
+      <div class="grade g2" style="margin-top:18px">
+        <div class="cartao"><h3>Meses gravados</h3><div class="sub">"Dados" = calculado chamado a chamado · "Resumo" = totais lidos da aba do mês</div><div id="tabMeses"></div></div>
+        <div class="cartao"><h3>Últimos envios</h3><div class="sub">${DB.modo === "online" ? "A planilha original fica guardada e pode ser baixada" : "No modo local o arquivo original não é guardado"}</div><div id="tabEnvios"></div></div>
+      </div>`;
+    const zona = $("#soltar"), inp = $("#arq");
+    inp.onchange = () => inp.files[0] && previa(inp.files[0]);
+    ["dragover", "dragenter"].forEach((ev) => zona.addEventListener(ev, (e) => { e.preventDefault(); zona.classList.add("sobre"); }));
+    ["dragleave", "drop"].forEach((ev) => zona.addEventListener(ev, (e) => { e.preventDefault(); zona.classList.remove("sobre"); }));
+    zona.addEventListener("drop", (e) => e.dataTransfer.files[0] && previa(e.dataTransfer.files[0]));
+
+    const ms = [...S.meses].sort((a, b) => chave(b.ano, b.mes) - chave(a.ano, a.mes));
+    tabela($("#tabMeses"), { colunas: [
+      { t: "Mês", k: "k", valor: (m) => chave(m.ano, m.mes), fmt: (m) => `<b>${nomeMes(m.ano, m.mes)}</b>` },
+      { t: "Origem", k: "origem", fmt: (m) => `<span class="selo ${m.origem === "dados" ? "info" : "neutro"}">${m.origem === "dados" ? "Dados" : "Resumo"}</span>` },
+      { t: "Abertos", k: "abertos", num: 1, fmt: (m) => fmt(m.abertos) },
+      { t: "Atualizado", k: "atualizado_em", fmt: (m) => (m.atualizado_em ? new Date(m.atualizado_em).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "") },
+      { t: "", k: "x", fmt: (m) => `<button class="perigo" data-excluir="${m.ano}-${m.mes}">Excluir</button>` }], linhas: ms });
+    $("#tabMeses").querySelectorAll("[data-excluir]").forEach((b) => b.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      const [a, m] = b.dataset.excluir.split("-").map(Number);
+      if (!confirm(`Excluir todos os dados de ${nomeMes(a, m)} (totais, locais, chamados e produtividade)? Não dá para desfazer.`)) return;
+      await DB.excluirMes(a, m); await carregar(); trocarAba("importar");
+    }));
+    tabela($("#tabEnvios"), { colunas: [
+      { t: "Quando", k: "enviado_em", fmt: (e) => new Date(e.enviado_em).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) },
+      { t: "Arquivo", k: "arquivo", fmt: (e) => (e.caminho ? `<a href="#" data-baixar="${esc(e.caminho)}">${esc(e.arquivo)}</a>` : esc(e.arquivo)) },
+      { t: "Conteúdo", k: "resumo", fmt: (e) => `<span class="mudo">${esc(e.resumo || "")}</span>` },
+      { t: "Por", k: "enviado_por" }], linhas: envios });
+    $("#tabEnvios").querySelectorAll("[data-baixar]").forEach((a) => a.addEventListener("click", async (e) => {
+      e.preventDefault();
+      try { window.open(await DB.linkArquivo(a.dataset.baixar), "_blank"); } catch (err) { alert("Não foi possível baixar: " + err.message); }
+    }));
+  }
+
+  async function previa(file) {
+    const box = $("#previa");
+    box.innerHTML = `<div class="aviso info">Lendo <b>${esc(file.name)}</b>…</div>`;
+    let r;
+    try { r = Parser.analisar(await lerArquivo(file), { arquivo: file.name }); }
+    catch (e) { console.error(e); box.innerHTML = `<div class="aviso erro">Não consegui ler a planilha: ${esc(e.message)}</div>`; return; }
+    if (!r.meses.length && !r.producao.length) { box.innerHTML = `<div class="aviso erro">Não encontrei nenhuma aba reconhecida nesta planilha.</div>`; return; }
+    const existe = (a, m) => S.meses.find((x) => x.ano === a && x.mes === m);
+    const prodExiste = (a, m) => S.producao.some((p) => p.ano === a && p.mes === m);
+
+    const desenhar = () => {
+      const ano = r.ano;
+      r.meses.forEach((m) => (m.ano = ano));
+      box.innerHTML = `
+        <h3 style="margin-top:20px">Conferência antes de gravar</h3>
+        <div class="filtros" style="margin-top:10px"><label><b>Ano de referência das abas mensais:</b> <input type="number" id="pvAno" value="${ano}" min="2000" max="2100" style="width:110px" /></label>
+          <span class="mudo">(lido do nome do arquivo — corrija se precisar)</span></div>
+        ${r.avisos.map((a) => `<div class="aviso alerta">⚠ ${esc(a)}</div>`).join("")}
+        <div class="tabela-wrap" style="max-height:none"><table><thead><tr><th></th><th>Mês</th><th>Origem</th><th class="num">Abertos</th><th class="num">Atendidos</th><th class="num">% SLA</th><th>Situação</th></tr></thead><tbody>
+        ${r.meses.map((m, i) => {
+          const ex = existe(m.ano, m.mes), atual = m.origem === "dados";
+          const marcado = atual || !ex || (ex && ex.origem !== "dados");
+          const confer = atual ? (m.conferencia.diferencas.length ? `<span class="selo ruim">${m.conferencia.diferencas.length} diferença(s) com a aba ${esc(m.aba)}</span>` : `<span class="selo bom">✔ confere com a aba ${esc(m.aba)}</span>`) : "";
+          return `<tr><td><input type="checkbox" data-m="${i}" ${marcado ? "checked" : ""} /></td>
+            <td><b>${nomeMes(m.ano, m.mes)}</b></td>
+            <td>${atual ? `<span class="selo info">Dados · ${fmt(m.chamados.length)} chamados</span>` : `<span class="selo neutro">Resumo (${esc(m.aba)})</span>`}</td>
+            <td class="num">${fmt(m.totais.abertos)}</td><td class="num">${fmt(m.totais.atendidos)}</td><td class="num">${fmtPct(pctSla(m.totais))}</td>
+            <td>${ex ? `<span class="selo ${ex.origem === "dados" && !atual ? "neutro" : "info"}">já existe — ${marcado ? "será substituído" : "manter o atual"}</span>` : '<span class="selo bom">novo</span>'} ${confer}</td></tr>`;
+        }).join("")}
+        </tbody></table></div>
+        ${r.meses.filter((m) => m.conferencia && m.conferencia.diferencas.length).map((m) => `<details style="margin-top:8px"><summary>Ver diferenças de ${nomeMes(m.ano, m.mes)}</summary><div class="tabela-wrap"><table><thead><tr><th>Local</th><th>Campo</th><th class="num">Planilha</th><th class="num">Sistema</th></tr></thead><tbody>${m.conferencia.diferencas.map((d) => `<tr><td>${esc(d.local)}</td><td>${esc(d.campo)}</td><td class="num">${fmt(d.planilha)}</td><td class="num">${fmt(d.sistema)}</td></tr>`).join("")}</tbody></table></div><div class="mudo">O sistema conta a partir das abas DADOS usando as regras de js/regras.js.</div></details>`).join("")}
+        ${r.producao.length ? `<h3 style="margin-top:18px">Produtividade (PROD. MANUTENÇÃO)</h3>
+          <div class="filtros" style="margin-top:8px">${r.producao.map((p, i) => `<label style="border:1px solid var(--borda);border-radius:8px;padding:6px 10px"><input type="checkbox" data-p="${i}" ${prodExiste(p.ano, p.mes) ? "" : "checked"} /> ${curtoMes(p.ano, p.mes)} <span class="mudo">(${p.itens.length})</span>${prodExiste(p.ano, p.mes) ? ' <span class="selo neutro">já existe</span>' : ""}</label>`).join("")}</div>
+          <div class="mudo">Meses já gravados ficam desmarcados; marque para atualizar.</div>` : ""}
+        <div style="margin-top:18px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+          <button class="primario" id="btnGravar">✔ Gravar no sistema</button><button id="btnCancelar">Cancelar</button>
+          <span id="statusGravar" class="mudo"></span></div>
+        <div class="progresso oculto" id="barra"><div></div></div>`;
+      $("#pvAno").onchange = (e) => { r.ano = +e.target.value || r.ano; desenhar(); };
+      $("#btnCancelar").onclick = () => { box.innerHTML = ""; $("#arq").value = ""; };
+      $("#btnGravar").onclick = () => gravar(file, r);
+    };
+    desenhar();
+  }
+
+  async function gravar(file, r) {
+    const selM = [...document.querySelectorAll("[data-m]:checked")].map((c) => r.meses[+c.dataset.m]);
+    const selP = [...document.querySelectorAll("[data-p]:checked")].map((c) => r.producao[+c.dataset.p]);
+    if (!selM.length && !selP.length) { alert("Marque pelo menos um mês para gravar."); return; }
+    const btn = $("#btnGravar"), st = $("#statusGravar"), barra = $("#barra");
+    btn.disabled = true; barra.classList.remove("oculto");
+    const total = selM.length + selP.length + 2; let feito = 0;
+    const passo = (txt) => { feito++; st.textContent = txt; barra.firstElementChild.style.width = Math.round((feito / total) * 100) + "%"; };
+    const usuario = S.usuario ? usuarioCurto(S.usuario.email) : "";
+    try {
+      let caminho = null;
+      try { caminho = await DB.guardarArquivo(file); } catch (e) { console.warn("Arquivo original não guardado:", e); }
+      passo("Arquivo recebido…");
+      for (const m of selM) { await DB.salvarMes(m, { arquivo: file.name, usuario }); passo(`Gravado ${nomeMes(m.ano, m.mes)}…`); }
+      for (const p of selP) { await DB.salvarProducao(p); passo(`Produtividade ${curtoMes(p.ano, p.mes)}…`); }
+      const resumo = [
+        selM.filter((m) => m.origem === "dados").map((m) => `${curtoMes(m.ano, m.mes)} (dados)`).join(", "),
+        selM.filter((m) => m.origem !== "dados").length ? `${selM.filter((m) => m.origem !== "dados").length} mês(es) de resumo` : "",
+        selP.length ? `Produtividade: ${selP.length} mês(es)` : "",
+      ].filter(Boolean).join(" · ");
+      await DB.registrarEnvio({ arquivo: file.name, caminho, resumo, enviado_por: usuario });
+      passo("Concluído!");
+      const atual = selM.find((m) => m.origem === "dados") || selM[selM.length - 1];
+      await carregar();
+      if (atual) { S.sel = S.meses.find((x) => x.ano === atual.ano && x.mes === atual.mes) || S.sel; $("#selMes").value = `${S.sel.ano}-${S.sel.mes}`; }
+      await trocarAba("importar");
+      $("#previa").innerHTML = `<div class="aviso ok">✔ Planilha gravada: ${esc(resumo)}. <a href="#" id="verPainel">Ver o painel</a></div>`;
+      $("#verPainel").onclick = (e) => { e.preventDefault(); trocarAba("painel"); };
+    } catch (e) {
+      console.error(e);
+      st.innerHTML = `<span class="desce">Erro ao gravar: ${esc(e.message)}</span>`;
+      btn.disabled = false;
+    }
+  }
+
+  /* =================== INÍCIO =================== */
+  // login só com o usuário: "marcelo.melo" -> "marcelo.melo@<DOMINIO_LOGIN>"
+  function emailDoUsuario(u) {
+    u = String(u || "").trim().toLowerCase();
+    if (u.includes("@")) return u;
+    return u + "@" + String(C.DOMINIO_LOGIN || "redemob.com.br").replace(/^@/, "");
+  }
+  function usuarioCurto(email) { return String(email || "").split("@")[0]; }
+
+  async function iniciarApp() {
+    $("#telaLogin").classList.add("oculto");
+    $("#telaApp").classList.remove("oculto");
+    $("#nomeUsuario").textContent = DB.modo === "online" && S.usuario ? "👤 " + usuarioCurto(S.usuario.email) : "";
+    $("#btnSair").classList.toggle("oculto", DB.modo !== "online");
+    $("#seloModo").classList.toggle("oculto", DB.modo === "online");
+    await carregar();
+    trocarAba(S.meses.length ? "painel" : "importar");
+  }
+
+  async function iniciar() {
+    document.title = C.NOME_SISTEMA || document.title;
+    $("#tituloSistema").textContent = C.NOME_SISTEMA || "Relatório de Chamados";
+    $("#loginTitulo").textContent = C.NOME_SISTEMA || "Relatório de Chamados";
+    $("#subtituloSistema").textContent = C.SUBTITULO || "";
+    S.usuario = await DB.sessao();
+    if (S.usuario) return iniciarApp();
+    $("#telaLogin").classList.remove("oculto");
+  }
+
+  $("#formLogin").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const erro = $("#loginErro"); erro.classList.add("oculto");
+    try {
+      await DB.entrar(emailDoUsuario($("#loginUsuario").value), $("#loginSenha").value);
+      S.usuario = await DB.sessao();
+      iniciarApp();
+    } catch (err) {
+      erro.textContent = /invalid/i.test(err.message) ? "Usuário ou senha incorretos." : err.message;
+      erro.classList.remove("oculto");
+    }
+  });
+  // mostrar / esconder a senha
+  $("#olhoSenha").addEventListener("click", () => {
+    const inp = $("#loginSenha"), ver = inp.type === "password";
+    inp.type = ver ? "text" : "password";
+    $("#olhoSenha .risco").style.display = ver ? "" : "none";
+    $("#olhoSenha").setAttribute("aria-label", ver ? "Esconder senha" : "Mostrar senha");
+    $("#olhoSenha").title = ver ? "Esconder senha" : "Mostrar senha";
+    inp.focus();
+  });
+
+  $("#btnSair").onclick = async () => { await DB.sair(); location.reload(); };
+
+  window.__app = { S, trocarAba, previa, carregar };
+  iniciar();
+})();

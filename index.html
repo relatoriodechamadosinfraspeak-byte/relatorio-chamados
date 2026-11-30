@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Relatório de Chamados</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%233f474f'/><rect x='22' y='50' width='12' height='28' fill='%23e8890c'/><rect x='44' y='34' width='12' height='44' fill='%23f5b412'/><rect x='66' y='22' width='12' height='56' fill='%2372b225'/></svg>" />
+  <link rel="stylesheet" href="css/style.css" />
+
+  <!-- bibliotecas gratuitas (carregadas da internet) -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+  <script src="js/config.js"></script>
+  <script src="js/regras.js"></script>
+  <script src="js/parser.js"></script>
+  <script src="js/db.js"></script>
+</head>
+<body>
+  <!-- LOGIN -->
+  <section id="telaLogin" class="tela-login oculto">
+    <form class="cartao" id="formLogin">
+      <img src="img/logo.png" alt="RedeMob Consórcio" class="logo-login" />
+      <h1 id="loginTitulo">Relatório de Chamados</h1>
+      <div class="mudo centro">Entre com seu usuário e senha.</div>
+      <label for="loginUsuario">Usuário</label>
+      <div class="campo-usuario">
+        <input type="text" id="loginUsuario" required autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="ex.: marcelo.melo" />
+      </div>
+      <label for="loginSenha">Senha</label>
+      <div class="campo-senha">
+        <input type="password" id="loginSenha" required autocomplete="current-password" />
+        <button type="button" class="olho" id="olhoSenha" aria-label="Mostrar senha" title="Mostrar senha">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/><line class="risco" x1="3" y1="3" x2="21" y2="21" style="display:none"/></svg>
+        </button>
+      </div>
+      <div id="loginErro" class="aviso erro oculto"></div>
+      <button class="primario" type="submit">Entrar</button>
+    </form>
+  </section>
+
+  <!-- SISTEMA -->
+  <section id="telaApp" class="oculto">
+    <header class="topo">
+      <img src="img/logo.png" alt="RedeMob Consórcio" class="logo" />
+      <div class="marca">
+        <h1 id="tituloSistema">Relatório de Chamados</h1>
+        <span id="subtituloSistema"></span>
+      </div>
+      <span id="seloModo" class="selo-modo oculto" title="Sem Supabase configurado: os dados ficam só neste navegador">MODO LOCAL</span>
+      <label class="oculto" for="selMes">Mês</label>
+      <select id="selMes" title="Mês de referência"></select>
+      <span class="usuario" id="nomeUsuario"></span>
+      <button id="btnImprimir" title="Imprimir ou salvar em PDF">🖨 Imprimir</button>
+      <button id="btnSair">Sair</button>
+    </header>
+    <nav class="abas" id="abas">
+      <button data-aba="painel" class="ativa">Painel</button>
+      <button data-aba="locais">Chamados por Local</button>
+      <button data-aba="sla">SLA</button>
+      <button data-aba="tipos">Tipos de Serviço</button>
+      <button data-aba="producao">Produtividade</button>
+      <button data-aba="evolucao">Evolução</button>
+      <button data-aba="chamados">Lista de Chamados</button>
+      <button data-aba="importar">⬆ Importar Planilha</button>
+    </nav>
+    <main id="conteudo"></main>
+  </section>
+
+  <div id="modal" class="fundo-modal oculto"><div class="modal" id="modalCorpo"></div></div>
+
+  <script src="js/app.js"></script>
+</body>
+</html>

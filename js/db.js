@@ -1,0 +1,136 @@
+/* ============================================================
+   GRAVAÇÃO E LEITURA DOS DADOS
+   - Com Supabase configurado: banco on-line (todos veem os mesmos dados)
+   - Sem Supabase: "modo local" (fica só neste navegador)
+   ============================================================ */
+(function () {
+  const C = window.CONFIG || {};
+  const online = !!(C.SUPABASE_URL && C.SUPABASE_ANON_KEY && window.supabase);
+  const BUCKET = "planilhas-chamados";
+
+  /* ---------------- SUPABASE ---------------- */
+  function criarSupabase() {
+    const sb = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY);
+    const ok = (r) => { if (r.error) throw new Error(r.error.message); return r.data; };
+
+    async function tudo(query) {
+      // o Supabase devolve no máximo 1000 linhas por vez
+      const out = []; let de = 0; const passo = 1000;
+      for (;;) {
+        const d = ok(await query().range(de, de + passo - 1));
+        out.push(...d);
+        if (d.length < passo) break;
+        de += passo;
+      }
+      return out;
+    }
+    async function emLotes(tabela, linhas) {
+      for (let i = 0; i < linhas.length; i += 500) ok(await sb.from(tabela).insert(linhas.slice(i, i + 500)));
+    }
+
+    return {
+      modo: "online",
+      async sessao() { const { data } = await sb.auth.getSession(); return data.session ? data.session.user : null; },
+      async entrar(email, senha) { ok(await sb.auth.signInWithPassword({ email, password: senha })); },
+      async sair() { await sb.auth.signOut(); },
+
+      async listarMeses() { return tudo(() => sb.from("rel_meses").select("*").order("ano").order("mes")); },
+      async obterLocais(ano, mes) { return tudo(() => sb.from("rel_locais").select("*").eq("ano", ano).eq("mes", mes).order("ordem")); },
+      async obterLocaisAno(ano) { return tudo(() => sb.from("rel_locais").select("ano,mes,local,abertos,atendidos,pendentes,sla_ok,sla_not").eq("ano", ano)); },
+      async obterChamados(ano, mes) { return tudo(() => sb.from("rel_chamados").select("*").eq("ano", ano).eq("mes", mes).order("linha")); },
+      async listarProducao() { return tudo(() => sb.from("rel_producao").select("*").order("ano").order("mes").order("ordem")); },
+      async listarEnvios() { return ok(await sb.from("rel_envios").select("*").order("enviado_em", { ascending: false }).limit(100)); },
+
+      async salvarMes(m, info) {
+        ok(await sb.from("rel_meses").upsert({
+          ano: m.ano, mes: m.mes, origem: m.origem,
+          abertos: m.totais.abertos, atendidos: m.totais.atendidos, pendentes: m.totais.pendentes,
+          sla_ok: m.totais.sla_ok, sla_not: m.totais.sla_not, sem_sla: m.totais.sem_sla,
+          tipos: m.totais.tipos || {}, arquivo: info.arquivo, atualizado_por: info.usuario, atualizado_em: new Date().toISOString(),
+        }));
+        ok(await sb.from("rel_locais").delete().eq("ano", m.ano).eq("mes", m.mes));
+        ok(await sb.from("rel_chamados").delete().eq("ano", m.ano).eq("mes", m.mes));
+        await emLotes("rel_locais", m.grupos.map((g) => ({
+          ano: m.ano, mes: m.mes, local: g.grupo, ordem: g.ordem,
+          abertos: g.abertos, atendidos: g.atendidos, pendentes: g.pendentes,
+          sla_ok: g.sla_ok, sla_not: g.sla_not, sem_sla: g.sem_sla, tipos: g.tipos || {},
+        })));
+        if (m.chamados && m.chamados.length) {
+          await emLotes("rel_chamados", m.chamados.map((c) => ({
+            ano: m.ano, mes: m.mes, linha: c.linha, tipo: c.tipo, servico: c.servico, edificio: c.edificio,
+            local: c.local, estado: c.estado, resolucao: c.resolucao, sla: c.sla,
+          })));
+        }
+      },
+      async salvarProducao(p) {
+        ok(await sb.from("rel_producao").delete().eq("ano", p.ano).eq("mes", p.mes));
+        if (p.itens.length) await emLotes("rel_producao", p.itens.map((i) => ({ ano: p.ano, mes: p.mes, colaborador: i.colaborador, quantidade: i.quantidade, obs: i.obs || null, ordem: i.ordem })));
+      },
+      async excluirMes(ano, mes) {
+        ok(await sb.from("rel_meses").delete().eq("ano", ano).eq("mes", mes));
+        ok(await sb.from("rel_producao").delete().eq("ano", ano).eq("mes", mes));
+      },
+      async guardarArquivo(file) {
+        const nome = new Date().toISOString().replace(/[:.]/g, "-") + "__" + file.name.replace(/[^\w.\-]+/g, "_");
+        const r = await sb.storage.from(BUCKET).upload(nome, file, { upsert: false });
+        if (r.error) throw new Error(r.error.message);
+        return nome;
+      },
+      async linkArquivo(caminho) {
+        const r = await sb.storage.from(BUCKET).createSignedUrl(caminho, 300);
+        if (r.error) throw new Error(r.error.message);
+        return r.data.signedUrl;
+      },
+      async registrarEnvio(e) { ok(await sb.from("rel_envios").insert(e)); },
+    };
+  }
+
+  /* ---------------- MODO LOCAL ---------------- */
+  function criarLocal() {
+    const CHAVE = "relatorio_chamados_v1";
+    const ler = () => { try { return JSON.parse(localStorage.getItem(CHAVE)) || {}; } catch (e) { return {}; } };
+    let mem = Object.assign({ meses: [], locais: [], chamados: {}, producao: [], envios: [] }, ler());
+    const gravar = () => {
+      try { localStorage.setItem(CHAVE, JSON.stringify(mem)); }
+      catch (e) { console.warn("Não foi possível gravar no navegador (limite de espaço). Os dados valem só até fechar a página.", e); }
+    };
+    const k = (a, m) => a + "-" + m;
+    return {
+      modo: "local",
+      async sessao() { return { email: "modo local" }; },
+      async entrar() {}, async sair() {},
+      async listarMeses() { return [...mem.meses].sort((a, b) => a.ano - b.ano || a.mes - b.mes); },
+      async obterLocais(ano, mes) { return mem.locais.filter((l) => l.ano === ano && l.mes === mes).sort((a, b) => a.ordem - b.ordem); },
+      async obterLocaisAno(ano) { return mem.locais.filter((l) => l.ano === ano); },
+      async obterChamados(ano, mes) { return mem.chamados[k(ano, mes)] || []; },
+      async listarProducao() { return [...mem.producao].sort((a, b) => a.ano - b.ano || a.mes - b.mes || a.ordem - b.ordem); },
+      async listarEnvios() { return [...mem.envios].reverse(); },
+      async salvarMes(m, info) {
+        mem.meses = mem.meses.filter((x) => !(x.ano === m.ano && x.mes === m.mes));
+        mem.meses.push({ ano: m.ano, mes: m.mes, origem: m.origem, ...m.totais, arquivo: info.arquivo, atualizado_por: info.usuario, atualizado_em: new Date().toISOString() });
+        mem.locais = mem.locais.filter((x) => !(x.ano === m.ano && x.mes === m.mes));
+        m.grupos.forEach((g) => mem.locais.push({ ano: m.ano, mes: m.mes, local: g.grupo, ordem: g.ordem, abertos: g.abertos, atendidos: g.atendidos, pendentes: g.pendentes, sla_ok: g.sla_ok, sla_not: g.sla_not, sem_sla: g.sem_sla, tipos: g.tipos }));
+        if (m.chamados && m.chamados.length) mem.chamados[k(m.ano, m.mes)] = m.chamados.map((c) => ({ ...c, ano: m.ano, mes: m.mes }));
+        else delete mem.chamados[k(m.ano, m.mes)];
+        gravar();
+      },
+      async salvarProducao(p) {
+        mem.producao = mem.producao.filter((x) => !(x.ano === p.ano && x.mes === p.mes));
+        p.itens.forEach((i) => mem.producao.push({ ano: p.ano, mes: p.mes, ...i }));
+        gravar();
+      },
+      async excluirMes(ano, mes) {
+        mem.meses = mem.meses.filter((x) => !(x.ano === ano && x.mes === mes));
+        mem.locais = mem.locais.filter((x) => !(x.ano === ano && x.mes === mes));
+        mem.producao = mem.producao.filter((x) => !(x.ano === ano && x.mes === mes));
+        delete mem.chamados[k(ano, mes)];
+        gravar();
+      },
+      async guardarArquivo() { return null; },
+      async linkArquivo() { return null; },
+      async registrarEnvio(e) { mem.envios.push({ ...e, id: Date.now(), enviado_em: new Date().toISOString() }); gravar(); },
+    };
+  }
+
+  window.DB = online ? criarSupabase() : criarLocal();
+})();

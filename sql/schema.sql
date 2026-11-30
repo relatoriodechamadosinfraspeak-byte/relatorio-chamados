@@ -1,0 +1,85 @@
+-- =============================================================
+--  RELATÓRIO DE CHAMADOS — estrutura do banco (Supabase)
+--  Cole tudo no Supabase > SQL Editor > New query > RUN.
+--  Pode rodar mais de uma vez sem problema.
+-- =============================================================
+
+-- 1) Totais de cada mês
+create table if not exists rel_meses (
+  ano            int  not null,
+  mes            int  not null check (mes between 1 and 12),
+  origem         text not null default 'resumo',   -- 'dados' = calculado das abas DADOS / 'resumo' = lido da aba MANUTENÇÂO <MÊS>
+  abertos        int, atendidos int, pendentes int,
+  sla_ok         int, sla_not   int, sem_sla   int,
+  tipos          jsonb not null default '{}'::jsonb,
+  arquivo        text,
+  atualizado_em  timestamptz not null default now(),
+  atualizado_por text,
+  primary key (ano, mes)
+);
+
+-- 2) Números por local (terminal, estações BRT, PA's...) em cada mês
+create table if not exists rel_locais (
+  ano int not null, mes int not null, local text not null,
+  ordem int default 0,
+  abertos int, atendidos int, pendentes int,
+  sla_ok int, sla_not int, sem_sla int,
+  tipos jsonb not null default '{}'::jsonb,
+  primary key (ano, mes, local),
+  foreign key (ano, mes) references rel_meses (ano, mes) on delete cascade
+);
+
+-- 3) Chamados linha a linha (abas DADOS / DADOS SLA NOT / DADOS - TIPO DE SERVIÇO)
+create table if not exists rel_chamados (
+  id        bigserial primary key,
+  ano int not null, mes int not null, linha int,
+  tipo text, servico text, edificio text, local text,
+  estado text, resolucao text, sla text,
+  foreign key (ano, mes) references rel_meses (ano, mes) on delete cascade
+);
+create index if not exists rel_chamados_mes_idx on rel_chamados (ano, mes);
+
+-- 4) Produtividade (aba PROD. MANUTENÇÃO)
+create table if not exists rel_producao (
+  ano int not null, mes int not null, colaborador text not null,
+  quantidade int not null default 0,
+  obs text, ordem int default 0,
+  primary key (ano, mes, colaborador)
+);
+
+-- 5) Histórico de envios de planilha
+create table if not exists rel_envios (
+  id          bigserial primary key,
+  arquivo     text,
+  caminho     text,          -- onde o arquivo original ficou guardado (Storage)
+  resumo      text,          -- ex.: "Out/2026 (dados) · Jan–Set/2026 (resumo) · Produtividade: 14 meses"
+  enviado_em  timestamptz not null default now(),
+  enviado_por text
+);
+
+-- ---------- Segurança: só quem faz login acessa ----------
+alter table rel_meses    enable row level security;
+alter table rel_locais   enable row level security;
+alter table rel_chamados enable row level security;
+alter table rel_producao enable row level security;
+alter table rel_envios   enable row level security;
+
+do $$
+declare t text;
+begin
+  foreach t in array array['rel_meses','rel_locais','rel_chamados','rel_producao','rel_envios'] loop
+    execute format('drop policy if exists "logados_acessam" on %I', t);
+    execute format('create policy "logados_acessam" on %I for all to authenticated using (true) with check (true)', t);
+  end loop;
+end $$;
+
+-- ---------- Pasta para guardar as planilhas originais ----------
+insert into storage.buckets (id, name, public)
+values ('planilhas-chamados', 'planilhas-chamados', false)
+on conflict (id) do nothing;
+
+drop policy if exists "planilhas_logados" on storage.objects;
+create policy "planilhas_logados" on storage.objects
+  for all to authenticated
+  using (bucket_id = 'planilhas-chamados')
+  with check (bucket_id = 'planilhas-chamados');
