@@ -33,7 +33,17 @@ O que já estiver gravado no mês é aproveitado. Por exemplo: se você enviar s
 
 **Produtividade:** os nomes da lista `EXCLUIR_PRODUTIVIDADE` (em `js/config.js`) não entram na contagem. Hoje são Dherci, Eguimarcio, Marcelo Bruno, José Amaury e Werles.
 
-**Pendentes** = todos os chamados que não estão "Fechado" (Em resolução, Pausado, A aguardar aprovação). O painel mostra essa divisão.
+**Regras de contagem:**
+- **ATENDIDO** = Estado "Fechado" · **PENDENTE** = "Em resolução" · **ABERTO** = Atendido + Pendente. Pausado e "A aguardar aprovação" ficam fora do ABERTO; o painel mostra quantos são.
+- **SLA:** SLA OK = "SLA Cumprido" · SLA NOT = "Não cumprido" · FECHADO = OK + NOT · %(ATENDIDA) = SLA OK ÷ FECHADO.
+- **Tipos de serviço:** segundo trecho do campo Tipo (Atendimento, Elétrica…). O "Totem de Autoatendimento" não conta como Atendimento.
+
+**Chamados eliminados** (lista em `js/regras.js` → `FILTROS_EXCLUSAO`), antes de qualquer conta:
+- Tipo "DO - GESTÃO AMBIENTAL - MEDIÇÃO DE RESÍDUOS (LIXO)" e "METERING";
+- Fechado por: Desenvolvimento Organizacional, Edivaldo Marciano dos Santos, Werles José Beirigo e Marcelo Bruno Mendes de Melo (todos os chamados deles);
+- Fechados por Dherci ou Eguimarcio cuja "Descrição do estado" tenha: duplicado, já existe, abrir separadamente, SITPASS, equipe de limpeza, facilities, tecnologia, LABTEC, acionar supervisor, direcionar a equipe correta, precisa descrever o motivo, qual local.
+
+A prévia mostra quantos foram eliminados e por qual motivo, com a opção de baixar a lista. Os filtros que dependem de "Fechado por" e de "Descrição do estado" só funcionam com a planilha original (Chamados Geral), porque as abas DADOS não têm essas colunas.
 
 ## 📅 Relatório Semanal
 

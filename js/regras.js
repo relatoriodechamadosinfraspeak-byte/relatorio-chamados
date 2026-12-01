@@ -73,3 +73,39 @@ window.APELIDOS_LOCAIS = {
 
 /* Tipos de serviço (2º trecho do campo "Tipo") na ordem do relatório */
 window.TIPOS_SERVICO = ["Atendimento", "Eletrodoméstico", "Elétrica", "Equipamento", "Hidráulica", "Manutenção Civil", "Vandalismo"];
+
+/* ============================================================
+   CHAMADOS QUE NÃO ENTRAM NO RELATÓRIO (são eliminados antes
+   de qualquer conta). Escreva sem acento; maiúsculas tanto faz.
+   Basta um pedaço do texto.
+   ============================================================ */
+window.FILTROS_EXCLUSAO = {
+  // 1) coluna "Tipo" contendo:
+  tipo: [
+    "DO - GESTAO AMBIENTAL - MEDICAO DE RESIDUOS (LIXO)",
+    "METERING",
+  ],
+  // 2) coluna "Fechado por" — elimina TODOS os chamados destas pessoas/equipes:
+  fechadoPor: [
+    "DESENVOLVIMENTO ORGANIZACIONAL",
+    "EDIVALDO MARCIANO DOS SANTOS",
+    "WERLES JOSE BEIRIGO",
+    "MARCELO BRUNO MENDES DE MELO",
+  ],
+  // 3) chamados fechados por estas pessoas SÓ são eliminados quando a
+  //    "Descrição do estado" tiver algum dos termos abaixo:
+  descricao: {
+    fechadoPor: ["DHERCI GOMES DOS SANTOS", "EGUIMARCIO ALVES DE CARVALHO"],
+    termos: [
+      "DUPLICADO", "JA EXISTE ESTE CHAMADO", "JA EXISTEM CHAMADOS", "CHAMADO JA EXISTENTE", "DUPLICOU",
+      "ABRIR SEPARADAMENTE", "SITPASS", "EQUIPE DE LIMPEZA", "FACILITIES", "TECNOLOGIA LABTEC",
+      "TECNOLOGIA", "LABTEC", "ACIONAR SUPERVISOR DA AREA", "DIRECIONAR A EQUIPE CORRETA",
+      "PRECISA DESCREVER O MOTIVO", "QUAL LOCAL",
+    ],
+  },
+};
+
+/* Situação dos chamados (coluna "Estado"):
+   ATENDIDO = Fechado · PENDENTE = Em resolução · ABERTO = Atendido + Pendente
+   (Pausado, A aguardar aprovação etc. ficam fora do ABERTO) */
+window.ESTADOS = { atendido: ["FECHADO"], pendente: ["EM RESOLUCAO"] };

@@ -159,9 +159,9 @@
     };
     let detPend = "";
     if (m.origem === "dados") {
-      const est = {}; (await chamadosDe(m.ano, m.mes)).forEach((c) => { if (Parser.norm(c.estado) !== "FECHADO") est[c.estado || "—"] = (est[c.estado || "—"] || 0) + 1; });
+      const est = {}; (await chamadosDe(m.ano, m.mes)).forEach((c) => { if (Parser.situacao(c.estado) === "fora") est[c.estado || "—"] = (est[c.estado || "—"] || 0) + 1; });
       const ks = Object.entries(est).sort((a, b) => b[1] - a[1]);
-      if (ks.length > 1) detPend = `<div class="var">${ks.map(([k, v]) => `${esc(k)}: ${fmt(v)}`).join(" · ")}</div>`;
+      if (ks.length) detPend = `<div class="var">Fora do ABERTO: ${ks.map(([k, v]) => `${esc(k)} ${fmt(v)}`).join(" · ")}</div>`;
     }
     const kpi = (rot, val, varh, dest) => `<div class="kpi ${dest ? "destaque" : ""}"><div class="rot">${rot}</div><div class="val">${val}</div>${varh || ""}</div>`;
     const pa = pctAtend(m), ps = pctSla(m);
@@ -171,7 +171,7 @@
       <div class="kpis">
         ${kpi("Chamados abertos", fmt(m.abertos), variacao(m.abertos, ant && ant.abertos), true)}
         ${kpi("Atendidos (fechados)", fmt(m.atendidos), variacao(m.atendidos, ant && ant.atendidos))}
-        ${kpi("Pendentes (não fechados)", fmt(m.pendentes), variacao(m.pendentes, ant && ant.pendentes, true) + detPend)}
+        ${kpi("Pendentes (em resolução)", fmt(m.pendentes), variacao(m.pendentes, ant && ant.pendentes, true) + detPend)}
         ${kpi("% Atendimento", fmtPct(pa), variacao(pa, ant && pctAtend(ant), false, true), true)}
         ${kpi("SLA cumprido", fmt(m.sla_ok), variacao(m.sla_ok, ant && ant.sla_ok))}
         ${kpi("SLA não cumprido", fmt(m.sla_not), variacao(m.sla_not, ant && ant.sla_not, true))}
@@ -241,8 +241,8 @@
       const eds = {}; ch.forEach((c) => (eds[c.edificio] = (eds[c.edificio] || 0) + 1));
       lista = `<h3 style="margin-top:18px">Edifícios</h3><div class="tabela-wrap" style="max-height:260px"><table><thead><tr><th>Edifício</th><th class="num">Chamados</th></tr></thead><tbody>
         ${Object.entries(eds).sort((a, b) => b[1] - a[1]).map(([e, n]) => `<tr><td>${esc(e)}</td><td class="num">${n}</td></tr>`).join("")}</tbody></table></div>
-        <h3 style="margin-top:18px">Chamados pendentes (${ch.filter((c) => c.estado !== "Fechado").length})</h3><div class="tabela-wrap" style="max-height:300px"><table><thead><tr><th>Tipo</th><th>Edifício</th><th>SLA</th></tr></thead><tbody>
-        ${ch.filter((c) => c.estado !== "Fechado").map((c) => `<tr><td>${esc(c.tipo)}</td><td>${esc(c.edificio)}</td><td>${esc(c.sla)}</td></tr>`).join("") || '<tr><td colspan="3" class="mudo">Nenhum pendente.</td></tr>'}</tbody></table></div>`;
+        <h3 style="margin-top:18px">Chamados pendentes — em resolução (${ch.filter((c) => Parser.situacao(c.estado) === "pendente").length})</h3><div class="tabela-wrap" style="max-height:300px"><table><thead><tr><th>Tipo</th><th>Edifício</th><th>SLA</th></tr></thead><tbody>
+        ${ch.filter((c) => Parser.situacao(c.estado) === "pendente").map((c) => `<tr><td>${esc(c.tipo)}</td><td>${esc(c.edificio)}</td><td>${esc(c.sla)}</td></tr>`).join("") || '<tr><td colspan="3" class="mudo">Nenhum pendente.</td></tr>'}</tbody></table></div>`;
     }
     abrirModal(`<h2>${esc(l.local)} — ${nomeMes(m.ano, m.mes)}</h2>
       <div class="kpis" style="margin-top:14px">
@@ -453,7 +453,7 @@
       tabela($("#tabCh"), { colunas: [
         { t: "Nº", k: "linha", num: 1 }, { t: "Local", k: "local" }, { t: "Edifício", k: "edificio" }, { t: "Tipo de serviço", k: "servico" },
         { t: "Tipo (completo)", k: "tipo", fmt: (c) => `<span class="mudo">${esc(String(c.tipo).replace(/^INFRAESTRUTURA DE TRANSPORTES - /i, ""))}</span>` },
-        { t: "Situação", k: "estado", fmt: (c) => `<span class="selo ${c.estado === "Fechado" ? "bom" : "ruim"}">${esc(c.estado)}</span>` },
+        { t: "Situação", k: "estado", fmt: (c) => `<span class="selo ${Parser.situacao(c.estado) === "atendido" ? "bom" : Parser.situacao(c.estado) === "pendente" ? "ruim" : "neutro"}">${esc(c.estado)}</span>` },
         { t: "Resolução", k: "resolucao" },
         { t: "SLA", k: "sla", fmt: (c) => `<span class="selo ${c.sla === "Cumprido" ? "bom" : c.sla === "Não cumprido" ? "ruim" : "neutro"}">${esc(c.sla || "—")}</span>` }],
         linhas: filtrados.slice(0, LIM) });
@@ -795,7 +795,10 @@
              <span class="mudo">(lido do nome do arquivo — corrija se precisar)</span>`}
       </div>
       ${r.avisos.map((a) => `<div class="aviso alerta">⚠ ${esc(a)}</div>`).join("")}
-      ${estados ? `<div class="aviso info">Situação dos chamados — ${estados}. <span class="mudo">Pendentes = tudo que não está Fechado.</span></div>` : ""}
+      ${estados ? `<div class="aviso info">Situação dos chamados — ${estados}.<br><span class="mudo">ATENDIDO = Fechado · PENDENTE = Em resolução · ABERTO = Atendido + Pendente (os demais estados ficam fora do ABERTO).</span></div>` : ""}
+      ${(r.excluidos || []).length ? `<div class="aviso alerta"><b>${fmt(r.excluidos.length)} chamado(s) eliminado(s)</b> pelos filtros (js/regras.js):
+          <ul style="margin:6px 0 4px 18px;padding:0">${Object.entries(r.excluidos.reduce((a, l) => { a[l._motivo] = (a[l._motivo] || 0) + 1; return a; }, {})).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<li>${esc(k)}: <b>${fmt(v)}</b></li>`).join("")}</ul>
+          <a href="#" id="csvExcl">⬇ Baixar a lista dos eliminados (Excel/CSV)</a></div>` : ""}
       ${r.meses.length ? `<div class="tabela-wrap" style="max-height:none"><table><thead><tr><th></th><th>Mês</th><th>Origem</th><th class="num">Abertos</th><th class="num">Atendidos</th><th class="num">Pendentes</th><th class="num">% SLA</th><th>Situação</th></tr></thead><tbody>
       ${r.meses.map((m, i) => {
         const ex = existe(m.ano, m.mes), atual = m.origem === "dados";
@@ -825,6 +828,7 @@
       if (r.tipo === "relatorio") { r.ano = ano; r.meses.forEach((m) => (m.ano = ano)); return mostrarPrevia(r, arquivos, reanalisar); }
       mostrarPrevia(await reanalisar(ano, mes), arquivos, reanalisar);
     };
+    if ($("#csvExcl")) $("#csvExcl").onclick = (e) => { e.preventDefault(); baixarCSV(`chamados_eliminados_${r.ano}-${String(r.mes || "").padStart(2, "0")}.csv`, ["Id chamado", "Motivo", "Tipo", "Edifício", "Estado", "Fechado por", "Descrição do estado"], r.excluidos.map((l) => [l.id || "", l._motivo, l.tipo, l.edificio, l.estado, l.fechado_por || "", l.descricao || ""])); };
     $("#pvAno").onchange = refazer;
     if ($("#pvMes")) $("#pvMes").onchange = refazer;
     $("#btnCancelar").onclick = () => trocarAba("importar");
