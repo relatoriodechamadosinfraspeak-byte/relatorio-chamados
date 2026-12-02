@@ -656,8 +656,7 @@
 
   async function ajustarProducao(ano, mes, e, delta) {
     if (!e || !e.fechado_por || Parser.situacao(e.estado) !== "atendido") return;
-    const nome = Parser.nomeColaborador(e.fechado_por);
-    if (Parser.ehExcluidoProd(nome)) return;
+    const nome = Parser.nomeColaborador(e.fechado_por); // inclusão manual conta mesmo para nomes da lista de exclusão
     const itens = S.producao.filter((p) => p.ano === ano && p.mes === mes).map((p) => ({ colaborador: p.colaborador, quantidade: p.quantidade, obs: p.obs || "", ordem: p.ordem }));
     let it = itens.find((i) => i.colaborador === nome);
     if (!it) { if (delta < 0) return; it = { colaborador: nome, quantidade: 0, obs: "", ordem: itens.length }; itens.push(it); }
@@ -672,6 +671,18 @@
     try { [elim, incl] = await Promise.all([DB.listarEliminados(m.ano, m.mes), DB.listarInclusoes(m.ano, m.mes)]); }
     catch (e) { box.innerHTML = `<div class="aviso erro">${/rel_eliminados|rel_inclusoes/.test(e.message) ? "As tabelas de inclusão ainda não existem no Supabase. Rode o arquivo sql/inclusoes.sql no SQL Editor." : esc(e.message)}</div>`; return; }
     const incluidos = new Set(incl.map((i) => String(i.id_chamado)));
+    // garante que toda inclusão gravada está de fato contando no relatório
+    const faltando = incl.filter((i) => !chamados.some((c) => String(c.id_chamado) === String(i.id_chamado)) && elim.some((e) => String(e.id_chamado) === String(i.id_chamado)));
+    if (faltando.length) {
+      box.innerHTML = `<div class="aviso info">Aplicando ${fmt(faltando.length)} inclusão(ões) que ainda não estavam contando…</div>`;
+      faltando.forEach((i) => { const e = elim.find((x) => String(x.id_chamado) === String(i.id_chamado)); chamados.push({ ...Parser.chamadoDeEliminado(e), escopo: escopoTodos(i.escopo) ? null : i.escopo, linha: chamados.length + 1 }); });
+      try {
+        await regravarMes(m, chamados);
+        await trocarAba("ajustes");
+        $("#inMsg") && ($("#inMsg").innerHTML = `<div class="aviso ok">✔ ${fmt(faltando.length)} chamado(s) incluído(s) que não estavam contando foram aplicados nos totais, gráficos e percentuais.</div>`);
+      } catch (err) { box.innerHTML = `<div class="aviso erro">Erro ao aplicar inclusões: ${esc(err.message)}</div>`; }
+      return;
+    }
     box.innerHTML = `
       <div class="acao-ajuste" style="margin-top:0">
         <label>Número do chamado:<input type="search" id="inId" placeholder="ex.: 21027612" style="width:180px" inputmode="numeric" /></label>
@@ -687,6 +698,12 @@
         <div class="tabela-wrap" style="max-height:360px"><table><thead><tr><th>Id</th><th>Motivo da eliminação</th><th>Local</th><th>Tipo de serviço</th><th>Estado</th><th>Fechado por</th><th></th></tr></thead><tbody id="inLista"></tbody></table></div>
       </details>
       <h3 style="margin-top:16px">Chamados incluídos manualmente (${fmt(incl.length)})</h3>
+      ${incl.length ? (() => {
+        const ids = new Set(incl.map((i) => String(i.id_chamado)));
+        const sem = Parser.calcular(chamados.filter((c) => !ids.has(String(c.id_chamado)))).totais;
+        const com = { abertos: m.abertos, atendidos: m.atendidos, pendentes: m.pendentes, sla_ok: m.sla_ok, sla_not: m.sla_not };
+        return `<div class="aviso info">Efeito das inclusões em ${nomeMes(m.ano, m.mes)}: abertos <b>${fmt(sem.abertos)} → ${fmt(com.abertos)}</b> · atendidos <b>${fmt(sem.atendidos)} → ${fmt(com.atendidos)}</b> · pendentes <b>${fmt(sem.pendentes)} → ${fmt(com.pendentes)}</b> · % atendimento <b>${fmtPct(pctAtend(sem), 2)} → ${fmtPct(pctAtend(com), 2)}</b> · % SLA <b>${fmtPct(pctSla(sem), 2)} → ${fmtPct(pctSla(com), 2)}</b></div>`;
+      })() : ""}
       <div id="inHist"></div>`;
 
     const escopoMarcado = () => [...document.querySelectorAll("[data-esc]:checked")].map((c) => c.dataset.esc);
@@ -736,6 +753,7 @@
       { t: "Local", k: "l", fmt: (i) => esc((elim.find((e) => String(e.id_chamado) === String(i.id_chamado)) || {}).local || "") },
       { t: "Eliminado por", k: "m", fmt: (i) => `<span class="mudo">${esc((elim.find((e) => String(e.id_chamado) === String(i.id_chamado)) || {}).motivo || "")}</span>` },
       { t: "Incluído em", k: "escopo", fmt: (i) => `<span class="selo info">${esc(escopoTexto(i.escopo))}</span>` },
+      { t: "No relatório", k: "c", fmt: (i) => chamados.some((c) => String(c.id_chamado) === String(i.id_chamado)) ? '<span class="selo bom">✔ contando</span>' : '<span class="selo ruim">não encontrado</span>' },
       { t: "Motivo", k: "motivo" }, { t: "Por", k: "incluido_por" },
       { t: "Quando", k: "incluido_em", fmt: (i) => new Date(i.incluido_em).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) },
       { t: "", k: "x", fmt: (i) => `<button class="perigo" data-retirar="${esc(i.id_chamado)}">Retirar</button>` }], linhas: incl });
@@ -1099,7 +1117,7 @@
               if (!i || m.chamados.some((c) => String(c.id_chamado) === String(e.id_chamado))) return;
               m.chamados.push({ ...Parser.chamadoDeEliminado(e), escopo: escopoTodos(i.escopo) ? null : i.escopo, linha: m.chamados.length + 1 });
               reincluidos++;
-              if (String(i.escopo || "").includes("producao") && Parser.situacao(e.estado) === "atendido" && e.fechado_por && !Parser.ehExcluidoProd(Parser.nomeColaborador(e.fechado_por))) {
+              if (String(i.escopo || "").includes("producao") && Parser.situacao(e.estado) === "atendido" && e.fechado_por) {
                 const p = selP.find((x) => x.ano === m.ano && x.mes === m.mes);
                 if (p) { const nome = Parser.nomeColaborador(e.fechado_por); const it = p.itens.find((x) => x.colaborador === nome); if (it) it.quantidade++; else p.itens.push({ colaborador: nome, quantidade: 1, obs: "", ordem: p.itens.length }); }
               }
