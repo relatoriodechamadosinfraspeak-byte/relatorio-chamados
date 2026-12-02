@@ -200,10 +200,19 @@
     return "fora";
   }
 
+  // estado que não entra em nenhum relatório (ex.: "A aguardar aprovação")
+  function estadoExcluido(estado) {
+    const F = root.FILTROS_EXCLUSAO || {};
+    const n = norm(estado);
+    return n ? (F.estado || []).find((x) => n.includes(norm(x))) || null : null;
+  }
+
   // motivo para eliminar um chamado (ou null para manter)
   function motivoExclusao(l) {
     const F = root.FILTROS_EXCLUSAO || {};
     const tipo = norm(l.tipo), fp = norm(l.fechado_por), desc = norm(l.descricao);
+    const est = estadoExcluido(l.estado);
+    if (est) return "Estado: " + est;
     const t = (F.tipo || []).find((x) => tipo.includes(norm(x)));
     if (t) return "Tipo: " + t;
     if (fp) {
@@ -615,7 +624,7 @@
       mesObj = r.mes; avisos.push(...r.avisos);
       if (existentes && existentes.length && !partes.exportacao && !partes.dados && !partes.sla && partes.tipo) avisos.push("Só a aba TIPO DE SERVIÇO foi enviada: ela substitui a lista de chamados do mês.");
     }
-    const producao = prodResumo ? prodResumo.map((p) => ({ ...p, itens: p.itens.filter((i) => !ehExcluido(i.colaborador)) })) : prodLista ? [prodLista] : [];
+    const producao = prodResumo ? prodResumo.map((p) => ({ ...p, itens: p.itens.filter((i) => !ehExcluido(i.colaborador) && !motivoExclusao({ fechado_por: i.colaborador })) })) : prodLista ? [prodLista] : [];
     return { tipo: "partes", ano, mes, mesAtual: mes, meses: mesObj ? [mesObj] : [], producao, avisos, info, estados: contarEstados(mesObj ? mesObj.chamados : []), excluidos: excluidosPartes };
   }
 
@@ -630,7 +639,7 @@
     if (!ehRelatorio && nomes.some((n) => tipoDaAba(n, abas[n]) === "exportacao")) return analisarExportacao(abas, opcoes);
     const r = analisar(abas, opcoes);
     r.tipo = "relatorio";
-    r.producao = r.producao.map((p) => ({ ...p, itens: p.itens.filter((i) => !ehExcluido(i.colaborador)) }));
+    r.producao = r.producao.map((p) => ({ ...p, itens: p.itens.filter((i) => !ehExcluido(i.colaborador) && !motivoExclusao({ fechado_por: i.colaborador })) }));
     return r;
   }
 
@@ -661,12 +670,13 @@
     const grid = abas[nome].grid;
     const h = mapearCabecalho(grid);
     if (h.estado < 0) throw new Error("A planilha não tem a coluna Estado.");
-    const r = { total: 0, fechados: 0, em_curso: 0, pausados: 0, outros: 0, por_estado: {}, por_local: {}, por_servico: {} };
+    const r = { total: 0, fechados: 0, em_curso: 0, pausados: 0, outros: 0, por_estado: {}, por_local: {}, por_servico: {}, eliminados: {} };
     let ini = null, fim = null;
     for (let i = h.linha + 1; i < grid.length; i++) {
       const row = grid[i] || [];
       if (vazio(row[h.tipo]) && vazio(row[h.edificio])) continue;
       const est = String(row[h.estado] || "").trim() || "—";
+      if (estadoExcluido(est)) { r.eliminados[est] = (r.eliminados[est] || 0) + 1; continue; }
       const cl = classeEstado(est);
       r.total++; r[cl]++;
       r.por_estado[est] = (r.por_estado[est] || 0) + 1;
@@ -682,7 +692,7 @@
     return { ...r, inicio: opcoes.inicio || ini, fim: opcoes.fim || fim, inicioDetectado: ini, fimDetectado: fim, arquivo: opcoes.arquivo || "", aba: nome };
   }
 
-  const api = { motivoExclusao, situacao, analisarSemanal, classeEstado, analisar, analisarArquivo, analisarExportacao, analisarPartes, tipoDaAba, lerResumo, lerProducao, localDoEdificio, tipoServico, localPadrao, norm, MESES_PT };
+  const api = { estadoExcluido, motivoExclusao, situacao, analisarSemanal, classeEstado, analisar, analisarArquivo, analisarExportacao, analisarPartes, tipoDaAba, lerResumo, lerProducao, localDoEdificio, tipoServico, localPadrao, norm, MESES_PT };
   root.Parser = api;
   if (typeof module !== "undefined") module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

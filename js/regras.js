@@ -80,6 +80,8 @@ window.TIPOS_SERVICO = ["Atendimento", "Eletrodoméstico", "Elétrica", "Equipam
    Basta um pedaço do texto.
    ============================================================ */
 window.FILTROS_EXCLUSAO = {
+  // 0) coluna "Estado" — eliminados de TODOS os relatórios (mensal e semanal):
+  estado: ["AGUARDAR APROVACAO", "AGUARDANDO APROVACAO"],
   // 1) coluna "Tipo" contendo:
   tipo: [
     "DO - GESTAO AMBIENTAL - MEDICAO DE RESIDUOS (LIXO)",
@@ -107,5 +109,5 @@ window.FILTROS_EXCLUSAO = {
 
 /* Situação dos chamados (coluna "Estado"):
    ATENDIDO = Fechado · PENDENTE = Em resolução · ABERTO = Atendido + Pendente
-   (Pausado, A aguardar aprovação etc. ficam fora do ABERTO) */
+   (Pausado fica fora do ABERTO; "A aguardar aprovação" é eliminado — ver FILTROS_EXCLUSAO) */
 window.ESTADOS = { atendido: ["FECHADO"], pendente: ["EM RESOLUCAO"] };

@@ -591,6 +591,7 @@
       <div class="filtros" style="margin-top:10px"><b>Período:</b> <input type="date" id="swIni" value="${w.inicio || ""}" /> a <input type="date" id="swFim" value="${w.fim || ""}" />
         <span class="mudo">(lido da "Data de reporte" — ajuste se precisar)</span></div>
       ${existe ? `<div class="aviso alerta">⚠ Já existe um relatório para este período — ele será substituído.</div>` : ""}
+      ${Object.keys(w.eliminados || {}).length ? `<div class="aviso alerta">${Object.entries(w.eliminados).map(([k, v]) => `<b>${fmt(v)}</b> chamado(s) "${esc(k)}"`).join(", ")} não entram no relatório.</div>` : ""}
       <div style="max-width:640px" id="swQuadroPrev">${quadroSemanal(w)}</div>
       <div style="margin-top:16px;display:flex;gap:10px;align-items:center"><button class="primario" id="swGravar">✔ Gravar relatório</button><button id="swCancelar">Cancelar</button><span id="swStatus" class="mudo"></span></div></div>`;
     const atualizar = () => { w.inicio = $("#swIni").value; w.fim = $("#swFim").value; $("#swQuadroPrev").innerHTML = quadroSemanal(w); };
@@ -795,7 +796,7 @@
              <span class="mudo">(lido do nome do arquivo — corrija se precisar)</span>`}
       </div>
       ${r.avisos.map((a) => `<div class="aviso alerta">⚠ ${esc(a)}</div>`).join("")}
-      ${estados ? `<div class="aviso info">Situação dos chamados — ${estados}.<br><span class="mudo">ATENDIDO = Fechado · PENDENTE = Em resolução · ABERTO = Atendido + Pendente (os demais estados ficam fora do ABERTO).</span></div>` : ""}
+      ${estados ? `<div class="aviso info">Situação dos chamados — ${estados}.<br><span class="mudo">ATENDIDO = Fechado · PENDENTE = Em resolução · ABERTO = Atendido + Pendente · Pausado fica fora do ABERTO · "A aguardar aprovação" é eliminado de todos os relatórios.</span></div>` : ""}
       ${(r.excluidos || []).length ? `<div class="aviso alerta"><b>${fmt(r.excluidos.length)} chamado(s) eliminado(s)</b> pelos filtros (js/regras.js):
           <ul style="margin:6px 0 4px 18px;padding:0">${Object.entries(r.excluidos.reduce((a, l) => { a[l._motivo] = (a[l._motivo] || 0) + 1; return a; }, {})).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<li>${esc(k)}: <b>${fmt(v)}</b></li>`).join("")}</ul>
           <a href="#" id="csvExcl">⬇ Baixar a lista dos eliminados (Excel/CSV)</a></div>` : ""}
