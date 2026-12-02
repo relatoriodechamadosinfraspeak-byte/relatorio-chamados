@@ -40,11 +40,20 @@ O que já estiver gravado no mês é aproveitado. Por exemplo: se você enviar s
 
 **Chamados eliminados** (lista em `js/regras.js` → `FILTROS_EXCLUSAO`), antes de qualquer conta:
 - Estado "A aguardar aprovação" (vale também para o Relatório Semanal);
-- Tipo "DO - GESTÃO AMBIENTAL - MEDIÇÃO DE RESÍDUOS (LIXO)" e "METERING";
-- Fechado por: Desenvolvimento Organizacional, Edivaldo Marciano dos Santos, Werles José Beirigo e Marcelo Bruno Mendes de Melo (todos os chamados deles);
-- Fechados por Dherci ou Eguimarcio cuja "Descrição do estado" tenha: duplicado, já existe, abrir separadamente, SITPASS, equipe de limpeza, facilities, tecnologia, LABTEC, acionar supervisor, direcionar a equipe correta, precisa descrever o motivo, qual local.
+- Área diferente de "INFRAESTRUTURA DE TRANSPORTES" (coluna Área; sem ela, o início do Tipo);
+- Tipo "DO - GESTÃO AMBIENTAL - MEDIÇÃO DE RESÍDUOS (LIXO)", "METERING" e "RELACIONAMENTO E INOVAÇÃO";
+- Fechado por: Relacionamento e Inovação, Desenvolvimento Organizacional, Edivaldo Marciano dos Santos, Werles José Beirigo e Marcelo Bruno Mendes de Melo (todos os chamados deles);
+- Fechados por Dherci ou Eguimarcio cuja "Descrição do estado" tenha: duplicado, já existe (qualquer variação), já havia chamado, chamado genérico, separadamente, SITPASS, equipe de limpeza, facilities, tecnologia, LABTEC, acionar supervisor, direcionar a equipe correta, precisa descrever o motivo, qual local.
 
 A prévia mostra quantos foram eliminados e por qual motivo, com a opção de baixar a lista. Os filtros que dependem de "Fechado por" e de "Descrição do estado" só funcionam com a planilha original (Chamados Geral), porque as abas DADOS não têm essas colunas.
+
+## ➕ Incluir chamado eliminado (somente ADM, aba 🛠 Ajustes)
+
+- Digite o **número do chamado** (ex.: 21027612) e clique em **➕ Incluir** (ou aperte Enter). O sistema procura o chamado entre os eliminados do mês e já o inclui.
+- Em **Incluir em**, escolha onde ele entra: **Todos**, ou só **Chamados por Local**, **SLA**, **Tipos de Serviço** e/ou **Produtividade**.
+- A lista **"Ver os chamados eliminados deste mês"** mostra todos os eliminados, com o motivo, e tem um botão **Incluir** em cada linha.
+- **Retirar** desfaz a inclusão. Se você reenviar a planilha, as inclusões são **reaplicadas automaticamente**.
+- **Primeira vez:** rode o `sql/inclusoes.sql` no Supabase, depois do `ajustes.sql`.
 
 ## 🛠 Ajustes de SLA (somente ADM)
 

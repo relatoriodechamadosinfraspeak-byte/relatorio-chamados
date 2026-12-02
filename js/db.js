@@ -57,7 +57,7 @@
         })));
         if (m.chamados && m.chamados.length) {
           await emLotes("rel_chamados", m.chamados.map((c) => ({
-            ano: m.ano, mes: m.mes, linha: c.linha, id_chamado: c.id_chamado || null, prioridade: c.prioridade || null, tipo: c.tipo, servico: c.servico, edificio: c.edificio,
+            ano: m.ano, mes: m.mes, linha: c.linha, id_chamado: c.id_chamado || null, prioridade: c.prioridade || null, escopo: c.escopo || null, tipo: c.tipo, servico: c.servico, edificio: c.edificio,
             local: c.local, estado: c.estado, resolucao: c.resolucao, sla: c.sla,
           })));
         }
@@ -89,6 +89,15 @@
       async listarAjustes(ano, mes) { return tudo(() => sb.from("rel_sla_ajustes").select("*").eq("ano", ano).eq("mes", mes).order("ajustado_em", { ascending: false })); },
       async salvarAjustes(linhas) { if (linhas.length) ok(await sb.from("rel_sla_ajustes").upsert(linhas, { onConflict: "ano,mes,id_chamado" })); },
       async excluirAjustes(ids) { if (ids.length) ok(await sb.from("rel_sla_ajustes").delete().in("id", ids)); },
+      async salvarEliminados(ano, mes, linhas) {
+        ok(await sb.from("rel_eliminados").delete().eq("ano", ano).eq("mes", mes));
+        await emLotes("rel_eliminados", linhas.map((l) => ({ ...l, ano, mes })));
+      },
+      async listarEliminados(ano, mes) { return tudo(() => sb.from("rel_eliminados").select("*").eq("ano", ano).eq("mes", mes).order("id")); },
+      async buscarEliminado(idChamado) { return ok(await sb.from("rel_eliminados").select("*").eq("id_chamado", String(idChamado)).order("ano", { ascending: false }).order("mes", { ascending: false })); },
+      async listarInclusoes(ano, mes) { return tudo(() => sb.from("rel_inclusoes").select("*").eq("ano", ano).eq("mes", mes).order("incluido_em", { ascending: false })); },
+      async salvarInclusao(i) { ok(await sb.from("rel_inclusoes").upsert(i, { onConflict: "ano,mes,id_chamado" })); },
+      async excluirInclusao(ano, mes, idChamado) { ok(await sb.from("rel_inclusoes").delete().eq("ano", ano).eq("mes", mes).eq("id_chamado", String(idChamado))); },
       async listarSemanas() { return tudo(() => sb.from("rel_semanal").select("*").order("inicio", { ascending: false })); },
       async salvarSemana(w) { ok(await sb.from("rel_semanal").upsert(w, { onConflict: "inicio,fim" })); },
       async excluirSemana(id) { ok(await sb.from("rel_semanal").delete().eq("id", id)); },
@@ -146,6 +155,18 @@
         linhas.forEach((l, i) => mem.ajustes.push({ ...l, id: Date.now() + i, ajustado_em: new Date().toISOString() })); gravar();
       },
       async excluirAjustes(ids) { mem.ajustes = (mem.ajustes || []).filter((a) => !ids.includes(a.id)); gravar(); },
+      async salvarEliminados(ano, mes, linhas) {
+        mem.eliminados = (mem.eliminados || []).filter((x) => !(x.ano === ano && x.mes === mes));
+        linhas.forEach((l, i) => mem.eliminados.push({ ...l, ano, mes, id: Date.now() + i })); gravar();
+      },
+      async listarEliminados(ano, mes) { return (mem.eliminados || []).filter((x) => x.ano === ano && x.mes === mes); },
+      async buscarEliminado(idChamado) { return (mem.eliminados || []).filter((x) => String(x.id_chamado) === String(idChamado)).sort((a, b) => b.ano - a.ano || b.mes - a.mes); },
+      async listarInclusoes(ano, mes) { return (mem.inclusoes || []).filter((x) => x.ano === ano && x.mes === mes); },
+      async salvarInclusao(i) {
+        mem.inclusoes = (mem.inclusoes || []).filter((x) => !(x.ano === i.ano && x.mes === i.mes && String(x.id_chamado) === String(i.id_chamado)));
+        mem.inclusoes.push({ ...i, id: Date.now(), incluido_em: new Date().toISOString() }); gravar();
+      },
+      async excluirInclusao(ano, mes, idChamado) { mem.inclusoes = (mem.inclusoes || []).filter((x) => !(x.ano === ano && x.mes === mes && String(x.id_chamado) === String(idChamado))); gravar(); },
       async listarSemanas() { return [...(mem.semanas || [])].sort((a, b) => (a.inicio < b.inicio ? 1 : -1)); },
       async salvarSemana(w) {
         mem.semanas = (mem.semanas || []).filter((x) => !(x.inicio === w.inicio && x.fim === w.fim));

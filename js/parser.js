@@ -213,13 +213,19 @@
     const tipo = norm(l.tipo), fp = norm(l.fechado_por), desc = norm(l.descricao);
     const est = estadoExcluido(l.estado);
     if (est) return "Estado: " + est;
+    const areas = (F.areaPermitida || []).map(norm);
+    if (areas.length) {
+      const area = l.area != null && l.area !== "" ? norm(l.area) : norm(String(l.tipo || "").split(" - ")[0]);
+      if (area && !areas.includes(area)) return "Área fora de Infraestrutura: " + (l.area || String(l.tipo || "").split(" - ")[0]).toUpperCase();
+    }
     const t = (F.tipo || []).find((x) => tipo.includes(norm(x)));
     if (t) return "Tipo: " + t;
     if (fp) {
       const f = (F.fechadoPor || []).find((x) => fp.includes(norm(x)));
       if (f) return "Fechado por: " + f;
       const D = F.descricao || {};
-      if ((D.fechadoPor || []).some((x) => fp.includes(norm(x))) && desc) {
+      const fechado = !l.estado || situacao(l.estado) === "atendido";
+      if (fechado && (D.fechadoPor || []).some((x) => fp.includes(norm(x))) && desc) {
         const termo = (D.termos || []).find((x) => desc.includes(norm(x)));
         if (termo) return "Descrição do estado: " + termo;
       }
@@ -237,13 +243,18 @@
     for (const c of chamados) {
       if (!grupos[c.local]) novo(c.local);
       const g = grupos[c.local];
+      // escopo: em quais quadros o chamado conta (vazio = todos) — usado nas inclusões manuais
+      const esc = c.escopo ? String(c.escopo).split(",") : null;
+      const conta = (k) => !esc || esc.includes(k);
       for (const a of [g, tot]) {
         const sit = situacao(c.estado);
-        if (sit === "atendido") { a.atendidos++; a.abertos++; }
-        else if (sit === "pendente") { a.pendentes++; a.abertos++; }
-        else if (a === tot) tot.fora[c.estado || "—"] = (tot.fora[c.estado || "—"] || 0) + 1;
-        if (c.sla === "Cumprido") a.sla_ok++; else if (c.sla === "Não cumprido") a.sla_not++; else a.sem_sla++;
-        a.tipos[c.servico] = (a.tipos[c.servico] || 0) + 1;
+        if (conta("chamados")) {
+          if (sit === "atendido") { a.atendidos++; a.abertos++; }
+          else if (sit === "pendente") { a.pendentes++; a.abertos++; }
+          else if (a === tot) tot.fora[c.estado || "—"] = (tot.fora[c.estado || "—"] || 0) + 1;
+        }
+        if (conta("sla")) { if (c.sla === "Cumprido") a.sla_ok++; else if (c.sla === "Não cumprido") a.sla_not++; else a.sem_sla++; }
+        if (conta("tipos")) a.tipos[c.servico] = (a.tipos[c.servico] || 0) + 1;
       }
     }
     const ordemRegras = cfg().regras.map((r) => r.local);
@@ -443,7 +454,7 @@
       const idx = (...ns) => { for (const n of ns) { const i = row.indexOf(norm(n)); if (i >= 0) return i; } return -1; };
       let iS = idx("SLA");
       if (iS < 0 && iT > 0 && /SLA/.test(row[iT - 1] || "")) iS = iT - 1; // aba DADOS SLA NOT: coluna A sem título próprio
-      return { linha: r, tipo: iT, edificio: iE, estado: idx("ESTADO"), resolucao: idx("RESOLUCAO"), sla: iS, fechado: idx("FECHADO POR"), descricao: idx("DESCRICAO DO ESTADO"), prioridade: idx("PRIORIDADE"), data: idx("DATA DE REPORTE"), id: idx("ID CHAMADO") };
+      return { linha: r, tipo: iT, edificio: iE, estado: idx("ESTADO"), resolucao: idx("RESOLUCAO"), sla: iS, fechado: idx("FECHADO POR"), descricao: idx("DESCRICAO DO ESTADO"), prioridade: idx("PRIORIDADE"), area: idx("AREA"), data: idx("DATA DE REPORTE"), id: idx("ID CHAMADO") };
     }
     return null;
   }
@@ -476,6 +487,7 @@
         descricao: String(g(row, h.descricao) || "").trim(),
         id: g(row, h.id),
         prioridade: String(g(row, h.prioridade) || "").trim(),
+        area: h.area >= 0 ? String(g(row, h.area) || "").trim() : null,
         data: lerData(g(row, h.data)),
       });
     }
@@ -693,7 +705,19 @@
     return { ...r, inicio: opcoes.inicio || ini, fim: opcoes.fim || fim, inicioDetectado: ini, fimDetectado: fim, arquivo: opcoes.arquivo || "", aba: nome };
   }
 
-  const api = { calcular, estadoExcluido, motivoExclusao, situacao, analisarSemanal, classeEstado, analisar, analisarArquivo, analisarExportacao, analisarPartes, tipoDaAba, lerResumo, lerProducao, localDoEdificio, tipoServico, localPadrao, norm, MESES_PT };
+  // chamado eliminado -> chamado do relatório (para inclusão manual)
+  function chamadoDeEliminado(e) {
+    return { id_chamado: e.id_chamado ? String(e.id_chamado) : "", prioridade: e.prioridade || "", tipo: e.tipo || "", servico: e.servico || tipoServico(e.tipo),
+      edificio: e.edificio || "", local: e.local || localDoEdificio(e.edificio), estado: e.estado || "", resolucao: e.resolucao || "", sla: e.sla || "" };
+  }
+  // linha eliminada no formato de gravação
+  function eliminadoParaGravar(l) {
+    return { id_chamado: l.id_chamado || (l.id != null && l.id !== "" ? String(l.id).trim() : null), motivo: l._motivo || "", tipo: l.tipo || "",
+      servico: l._servico || l.servico || tipoServico(l.tipo), edificio: l.edificio || "", local: l.local || localDoEdificio(l.edificio),
+      estado: l.estado || "", resolucao: l.resolucao || "", sla: l.sla || "", fechado_por: l.fechado_por || "", descricao: l.descricao || "", prioridade: l.prioridade || "" };
+  }
+
+  const api = { chamadoDeEliminado, eliminadoParaGravar, nomeColaborador, ehExcluidoProd: ehExcluido, calcular, estadoExcluido, motivoExclusao, situacao, analisarSemanal, classeEstado, analisar, analisarArquivo, analisarExportacao, analisarPartes, tipoDaAba, lerResumo, lerProducao, localDoEdificio, tipoServico, localPadrao, norm, MESES_PT };
   root.Parser = api;
   if (typeof module !== "undefined") module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

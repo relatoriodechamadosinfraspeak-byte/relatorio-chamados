@@ -175,3 +175,6 @@ td.calor { text-align: center; font-variant-numeric: tabular-nums; }
 
 .acao-ajuste { display: flex; gap: 14px; align-items: flex-end; flex-wrap: wrap; margin-top: 14px; padding: 14px; background: #fffaf2; border: 1px solid #f0d3a6; border-radius: 10px; }
 .acao-ajuste label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; font-size: .92rem; }
+
+.escopos { display: flex; gap: 6px 14px; flex-wrap: wrap; margin-top: 6px; font-weight: 500; }
+.escopos label { flex-direction: row !important; align-items: center; gap: 5px !important; font-weight: 500 !important; }
