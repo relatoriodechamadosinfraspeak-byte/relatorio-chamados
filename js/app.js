@@ -213,10 +213,10 @@
     const temChamados = m.origem === "dados";
     const tot = locais.reduce((t, l) => { ["abertos", "atendidos", "pendentes"].forEach((k) => (t[k] += l[k] || 0)); return t; }, { abertos: 0, atendidos: 0, pendentes: 0 });
     const nomeMesUp = MESES[m.mes - 1].toUpperCase();
-    let modo = S.modoLocais || "cartoes", ordem = S.ordemLocais || "abertos";
+    let modo = S.modoLocais || "cartoes", ordem = S.ordemLocais || "nome";
     conteudo.innerHTML = `<div class="cabecalho-pag"><h2>Chamados por Local — ${nomeMes(m.ano, m.mes)}</h2>
         <div class="modos sem-imprimir" style="margin:0"><button class="modo" data-vis="cartoes">▦ Cartões</button><button class="modo" data-vis="tabela">☰ Tabela</button></div>
-        <label class="sem-imprimir">Ordenar: <select id="locOrd"><option value="abertos">Mais chamados</option><option value="pct_desc">Maior % atendimento</option><option value="pct_asc">Menor % atendimento</option><option value="nome">Nome do local</option><option value="relatorio">Ordem do relatório</option></select></label>
+        <label class="sem-imprimir">Ordenar: <select id="locOrd"><option value="nome">Nome do local (A a Z)</option><option value="abertos">Mais chamados</option><option value="pct_desc">Maior % atendimento</option><option value="pct_asc">Menor % atendimento</option><option value="relatorio">Ordem do relatório</option></select></label>
         <button class="sem-imprimir" id="csvLocais">⬇ Baixar (Excel/CSV)</button></div>
       <div class="loc-geral">
         <div class="loc-geral-tit">GERAL — ${nomeMesUp}/${m.ano}</div>
