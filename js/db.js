@@ -57,7 +57,7 @@
         })));
         if (m.chamados && m.chamados.length) {
           await emLotes("rel_chamados", m.chamados.map((c) => ({
-            ano: m.ano, mes: m.mes, linha: c.linha, tipo: c.tipo, servico: c.servico, edificio: c.edificio,
+            ano: m.ano, mes: m.mes, linha: c.linha, id_chamado: c.id_chamado || null, prioridade: c.prioridade || null, tipo: c.tipo, servico: c.servico, edificio: c.edificio,
             local: c.local, estado: c.estado, resolucao: c.resolucao, sla: c.sla,
           })));
         }
@@ -82,6 +82,13 @@
         return r.data.signedUrl;
       },
       async registrarEnvio(e) { ok(await sb.from("rel_envios").insert(e)); },
+      async ehAdm() {
+        const r = await sb.rpc("rel_eh_adm");
+        return !r.error && r.data === true;
+      },
+      async listarAjustes(ano, mes) { return tudo(() => sb.from("rel_sla_ajustes").select("*").eq("ano", ano).eq("mes", mes).order("ajustado_em", { ascending: false })); },
+      async salvarAjustes(linhas) { if (linhas.length) ok(await sb.from("rel_sla_ajustes").upsert(linhas, { onConflict: "ano,mes,id_chamado" })); },
+      async excluirAjustes(ids) { if (ids.length) ok(await sb.from("rel_sla_ajustes").delete().in("id", ids)); },
       async listarSemanas() { return tudo(() => sb.from("rel_semanal").select("*").order("inicio", { ascending: false })); },
       async salvarSemana(w) { ok(await sb.from("rel_semanal").upsert(w, { onConflict: "inicio,fim" })); },
       async excluirSemana(id) { ok(await sb.from("rel_semanal").delete().eq("id", id)); },
@@ -132,6 +139,13 @@
       async guardarArquivo() { return null; },
       async linkArquivo() { return null; },
       async registrarEnvio(e) { mem.envios.push({ ...e, id: Date.now(), enviado_em: new Date().toISOString() }); gravar(); },
+      async ehAdm() { return true; },
+      async listarAjustes(ano, mes) { return (mem.ajustes || []).filter((a) => a.ano === ano && a.mes === mes); },
+      async salvarAjustes(linhas) {
+        mem.ajustes = (mem.ajustes || []).filter((a) => !linhas.some((l) => l.ano === a.ano && l.mes === a.mes && l.id_chamado === a.id_chamado));
+        linhas.forEach((l, i) => mem.ajustes.push({ ...l, id: Date.now() + i, ajustado_em: new Date().toISOString() })); gravar();
+      },
+      async excluirAjustes(ids) { mem.ajustes = (mem.ajustes || []).filter((a) => !ids.includes(a.id)); gravar(); },
       async listarSemanas() { return [...(mem.semanas || [])].sort((a, b) => (a.inicio < b.inicio ? 1 : -1)); },
       async salvarSemana(w) {
         mem.semanas = (mem.semanas || []).filter((x) => !(x.inicio === w.inicio && x.fim === w.fim));

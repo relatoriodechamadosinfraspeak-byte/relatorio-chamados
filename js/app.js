@@ -122,13 +122,14 @@
   }
 
   /* ---------------- navegação ---------------- */
-  const TELAS = { painel: rPainel, locais: rLocais, sla: rSla, tipos: rTipos, producao: rProducao, evolucao: rEvolucao, chamados: rChamados, semanal: () => rSemanal(), importar: rImportar };
+  const TELAS = { painel: rPainel, locais: rLocais, sla: rSla, tipos: rTipos, producao: rProducao, evolucao: rEvolucao, chamados: rChamados, semanal: () => rSemanal(), ajustes: rAjustes, importar: rImportar };
   async function trocarAba(aba) {
     S.aba = aba;
     document.querySelectorAll("#abas button").forEach((b) => b.classList.toggle("ativa", b.dataset.aba === aba));
     limparGraficos();
     conteudo.innerHTML = '<div class="vazio">Carregando…</div>';
     try {
+      if (!S.adm && ["importar", "ajustes"].includes(aba)) aba = S.aba = "painel";
       if (!S.sel && !["importar", "producao", "semanal"].includes(aba)) return semDados();
       await TELAS[aba]();
     } catch (e) {
@@ -618,6 +619,133 @@
     };
   }
 
+  /* =================== AJUSTES DE SLA (somente ADM) =================== */
+  function aplicarAjustes(chamados, ajustes) {
+    const mapa = {}; ajustes.forEach((a) => (mapa[String(a.id_chamado)] = a));
+    let n = 0;
+    chamados.forEach((c) => {
+      const a = c.id_chamado && mapa[String(c.id_chamado)];
+      if (a && c.sla === a.sla_original) { c.sla = a.sla_novo; n++; }
+    });
+    return n;
+  }
+  function slaReal(chamados, ajustes) {
+    const mapa = {}; ajustes.forEach((a) => (mapa[String(a.id_chamado)] = a));
+    const t = { sla_ok: 0, sla_not: 0, sem_sla: 0 };
+    chamados.forEach((c) => {
+      const a = c.id_chamado && mapa[String(c.id_chamado)];
+      const s = a && c.sla === a.sla_novo ? a.sla_original : c.sla;
+      if (s === "Cumprido") t.sla_ok++; else if (s === "Não cumprido") t.sla_not++; else t.sem_sla++;
+    });
+    return t;
+  }
+  async function regravarMes(m, chamados) {
+    const calc = Parser.calcular(chamados);
+    await DB.salvarMes({ ano: m.ano, mes: m.mes, origem: "dados", totais: calc.totais, grupos: calc.grupos, chamados },
+      { arquivo: m.arquivo, usuario: S.usuario ? usuarioCurto(S.usuario.email) : "" });
+    const sel = { ano: m.ano, mes: m.mes };
+    await carregar();
+    S.sel = S.meses.find((x) => x.ano === sel.ano && x.mes === sel.mes) || S.sel;
+    if (S.sel) $("#selMes").value = `${S.sel.ano}-${S.sel.mes}`;
+  }
+
+  async function rAjustes() {
+    if (!S.adm) { conteudo.innerHTML = '<div class="aviso erro">Área exclusiva do ADM.</div>'; return; }
+    const m = S.sel;
+    if (m.origem !== "dados") {
+      conteudo.innerHTML = `<div class="cartao vazio"><div class="grande">Ajuste indisponível para ${nomeMes(m.ano, m.mes)}</div><p>Este mês foi importado só com os totais (resumo). O ajuste precisa da lista de chamados — importe a planilha geral do mês.</p></div>`;
+      return;
+    }
+    let ajustes;
+    try { ajustes = await DB.listarAjustes(m.ano, m.mes); }
+    catch (e) { conteudo.innerHTML = `<div class="aviso erro">${/rel_sla_ajustes|rel_eh_adm/.test(e.message) ? "As tabelas de ajuste ainda não existem no Supabase. Rode o arquivo sql/ajustes.sql no SQL Editor." : esc(e.message)}</div>`; return; }
+    const chamados = (await DB.obterChamados(m.ano, m.mes)).map((c) => ({ ...c }));
+    const real = slaReal(chamados, ajustes);
+    const semSla = chamados.filter((c) => c.sla === "Sem SLA");
+    const semId = semSla.filter((c) => !c.id_chamado).length;
+    const uniq = (k) => [...new Set(semSla.map((c) => c[k]).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+    const opt = (l) => l.map((v) => `<option>${esc(v)}</option>`).join("");
+    conteudo.innerHTML = `<div class="cabecalho-pag"><h2>🛠 Ajustes de SLA — ${nomeMes(m.ano, m.mes)}</h2><span class="selo info">visível só para o ADM</span></div>
+      <div class="kpis">
+        <div class="kpi"><div class="rot">% SLA real (Infraspeak)</div><div class="val">${fmtPct(pctSla(real), 2)}</div><div class="var">OK ${fmt(real.sla_ok)} · NOT ${fmt(real.sla_not)} · Sem SLA ${fmt(real.sem_sla)}</div></div>
+        <div class="kpi destaque"><div class="rot">% SLA no relatório</div><div class="val">${fmtPct(pctSla(m), 2)}</div><div class="var">OK ${fmt(m.sla_ok)} · NOT ${fmt(m.sla_not)} · Sem SLA ${fmt(m.sem_sla)}</div></div>
+        <div class="kpi"><div class="rot">Chamados ajustados</div><div class="val">${fmt(ajustes.length)}</div><div class="var">${fmt(ajustes.filter((a) => a.sla_novo === "Cumprido").length)} → Cumprido · ${fmt(ajustes.filter((a) => a.sla_novo !== "Cumprido").length)} → Não cumprido</div></div>
+        <div class="kpi"><div class="rot">"Sem SLA" restantes</div><div class="val">${fmt(semSla.length)}</div></div>
+      </div>
+      <div class="cartao">
+        <h3>Chamados "Sem SLA"</h3><div class="sub">Marque os chamados, escolha a nova situação e escreva o motivo. Quem não é ADM vê apenas o resultado final, sem os motivos.</div>
+        ${semId ? `<div class="aviso alerta">${fmt(semId)} chamado(s) sem "Id chamado" não podem ser ajustados — importe a planilha geral (Chamados Geral) para ter o Id.</div>` : ""}
+        <div class="filtros">
+          <input type="search" id="ajBusca" placeholder="Buscar Id, edifício ou tipo…" style="min-width:240px" />
+          <select id="ajLocal"><option value="">Todos os locais</option>${opt(uniq("local"))}</select>
+          <select id="ajEstado"><option value="">Todas as situações</option>${opt(uniq("estado"))}</select>
+          <select id="ajPrio"><option value="">Todas as prioridades</option>${opt(uniq("prioridade"))}</select>
+          <span class="mudo" id="ajConta"></span>
+        </div>
+        <div class="tabela-wrap" style="max-height:420px"><table><thead><tr><th style="width:40px"><input type="checkbox" id="ajTodos" title="Marcar todos os listados" /></th><th>Id</th><th>Local</th><th>Edifício</th><th>Tipo de serviço</th><th>Prioridade</th><th>Situação</th></tr></thead><tbody id="ajLista"></tbody></table></div>
+        <div class="acao-ajuste">
+          <div><b>Marcados:</b> <span id="ajSel">0</span></div>
+          <label>Nova situação: <select id="ajNovo"><option value="Cumprido">SLA Cumprido</option><option value="Não cumprido">Não cumprido</option></select></label>
+          <label style="flex:1;min-width:280px">Motivo (obrigatório):<input type="text" id="ajMotivo" style="width:100%" value="Falha do Infraspeak: SLA não calculado/lançado para o chamado" /></label>
+          <button class="primario" id="ajAplicar">Aplicar ajuste</button>
+        </div>
+        <div id="ajStatus"></div>
+      </div>
+      <div class="cartao" style="margin-top:18px"><div class="cabecalho-pag" style="margin:0 0 8px"><h3 style="margin-right:auto">Histórico de ajustes do mês</h3><button id="ajCsv">⬇ Baixar (Excel/CSV)</button></div><div id="ajHist"></div></div>`;
+
+    const marcados = new Set();
+    const desenhar = () => {
+      const b = Parser.norm($("#ajBusca").value), l = $("#ajLocal").value, e = $("#ajEstado").value, p = $("#ajPrio").value;
+      const lista = semSla.filter((c) => (!l || c.local === l) && (!e || c.estado === e) && (!p || c.prioridade === p) && (!b || Parser.norm(`${c.id_chamado} ${c.edificio} ${c.tipo}`).includes(b)));
+      $("#ajConta").textContent = `${fmt(lista.length)} listados`;
+      $("#ajLista").innerHTML = lista.map((c) => `<tr><td><input type="checkbox" data-aj="${esc(c.id_chamado)}" ${c.id_chamado ? "" : "disabled"} ${marcados.has(c.id_chamado) ? "checked" : ""} /></td>
+        <td>${esc(c.id_chamado || "—")}</td><td>${esc(c.local)}</td><td>${esc(c.edificio)}</td><td>${esc(c.servico)}</td><td>${esc(c.prioridade || "")}</td><td>${esc(c.estado)}</td></tr>`).join("") || '<tr><td colspan="7" class="mudo" style="text-align:center;padding:20px">Nenhum chamado "Sem SLA".</td></tr>';
+      $("#ajLista").querySelectorAll("[data-aj]").forEach((cb) => cb.addEventListener("change", () => { cb.checked ? marcados.add(cb.dataset.aj) : marcados.delete(cb.dataset.aj); $("#ajSel").textContent = marcados.size; }));
+      const comId = lista.filter((c) => c.id_chamado);
+      $("#ajTodos").checked = comId.length > 0 && comId.every((c) => marcados.has(c.id_chamado));
+      $("#ajTodos").onchange = (ev) => { lista.forEach((c) => c.id_chamado && (ev.target.checked ? marcados.add(c.id_chamado) : marcados.delete(c.id_chamado))); desenhar(); $("#ajSel").textContent = marcados.size; };
+    };
+    ["ajBusca", "ajLocal", "ajEstado", "ajPrio"].forEach((id) => $("#" + id).addEventListener("input", desenhar));
+    desenhar();
+
+    $("#ajAplicar").onclick = async () => {
+      const motivo = $("#ajMotivo").value.trim(), novo = $("#ajNovo").value;
+      if (!marcados.size) { alert("Marque pelo menos um chamado."); return; }
+      if (motivo.length < 5) { alert("Escreva o motivo do ajuste."); return; }
+      if (!confirm(`Alterar ${marcados.size} chamado(s) de "Sem SLA" para "${novo === "Cumprido" ? "SLA Cumprido" : "Não cumprido"}"?`)) return;
+      $("#ajAplicar").disabled = true; $("#ajStatus").innerHTML = '<div class="aviso info">Gravando…</div>';
+      try {
+        const por = S.usuario ? usuarioCurto(S.usuario.email) : "";
+        const linhas = chamados.filter((c) => marcados.has(c.id_chamado)).map((c) => ({ ano: m.ano, mes: m.mes, id_chamado: String(c.id_chamado), local: c.local, edificio: c.edificio, tipo: c.tipo, sla_original: "Sem SLA", sla_novo: novo, motivo, ajustado_por: por }));
+        await DB.salvarAjustes(linhas);
+        chamados.forEach((c) => { if (marcados.has(c.id_chamado) && c.sla === "Sem SLA") c.sla = novo; });
+        await regravarMes(m, chamados);
+        await trocarAba("ajustes");
+        $("#ajStatus").innerHTML = `<div class="aviso ok">✔ ${fmt(linhas.length)} chamado(s) ajustado(s).</div>`;
+      } catch (e) { console.error(e); $("#ajStatus").innerHTML = `<div class="aviso erro">Erro: ${esc(e.message)}</div>`; $("#ajAplicar").disabled = false; }
+    };
+
+    tabela($("#ajHist"), { colunas: [
+      { t: "Id", k: "id_chamado" }, { t: "Local", k: "local" }, { t: "Edifício", k: "edificio" },
+      { t: "De → Para", k: "sla_novo", fmt: (a) => `${esc(a.sla_original)} → <span class="selo ${a.sla_novo === "Cumprido" ? "bom" : "ruim"}">${esc(a.sla_novo)}</span>` },
+      { t: "Motivo", k: "motivo" }, { t: "Por", k: "ajustado_por" },
+      { t: "Quando", k: "ajustado_em", fmt: (a) => new Date(a.ajustado_em).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) },
+      { t: "", k: "x", fmt: (a) => `<button class="perigo" data-desfaz="${a.id}">Desfazer</button>` }], linhas: ajustes });
+    $("#ajHist").querySelectorAll("[data-desfaz]").forEach((b) => b.addEventListener("click", async (ev) => {
+      ev.stopPropagation();
+      const a = ajustes.find((x) => String(x.id) === b.dataset.desfaz);
+      if (!confirm(`Desfazer o ajuste do chamado ${a.id_chamado} (volta para "${a.sla_original}")?`)) return;
+      try {
+        await DB.excluirAjustes([a.id]);
+        chamados.forEach((c) => { if (String(c.id_chamado) === String(a.id_chamado) && c.sla === a.sla_novo) c.sla = a.sla_original; });
+        await regravarMes(m, chamados);
+        trocarAba("ajustes");
+      } catch (e) { alert("Erro: " + e.message); }
+    }));
+    $("#ajCsv").onclick = () => baixarCSV(`ajustes_sla_${m.ano}-${String(m.mes).padStart(2, "0")}.csv`, ["Id chamado", "Local", "Edifício", "Tipo", "SLA original", "SLA ajustado", "Motivo", "Ajustado por", "Quando"],
+      ajustes.map((a) => [a.id_chamado, a.local, a.edificio, a.tipo, a.sla_original, a.sla_novo, a.motivo, a.ajustado_por, new Date(a.ajustado_em).toLocaleString("pt-BR")]));
+  }
+
   /* =================== IMPORTAR =================== */
   async function lerArquivo(file) {
     if (!window.XLSX) throw new Error("A biblioteca de leitura de planilhas não carregou. Verifique a internet e recarregue a página.");
@@ -852,7 +980,17 @@
         try { const c = await DB.guardarArquivo(f); if (c) caminhos.push(c); } catch (e) { console.warn("Arquivo original não guardado:", e); }
         passo("Arquivo recebido…");
       }
-      for (const m of selM) { await DB.salvarMes(m, { arquivo: nomeArq, usuario }); passo(`Gravado ${nomeMes(m.ano, m.mes)}…`); }
+      let reaplicados = 0;
+      for (const m of selM) {
+        if (m.origem === "dados" && m.chamados && m.chamados.length && S.adm) {
+          const aj = await DB.listarAjustes(m.ano, m.mes).catch(() => []);
+          if (aj.length) {
+            const n = aplicarAjustes(m.chamados, aj);
+            if (n) { const calc = Parser.calcular(m.chamados); m.totais = calc.totais; m.grupos = calc.grupos; reaplicados += n; }
+          }
+        }
+        await DB.salvarMes(m, { arquivo: nomeArq, usuario }); passo(`Gravado ${nomeMes(m.ano, m.mes)}…`);
+      }
       for (const p of selP) { await DB.salvarProducao(p); passo(`Produtividade ${curtoMes(p.ano, p.mes)}…`); }
       const resumo = [
         selM.filter((m) => m.origem === "dados").map((m) => `${curtoMes(m.ano, m.mes)} (dados)`).join(", "),
@@ -865,7 +1003,7 @@
       await carregar();
       if (atual) { S.sel = S.meses.find((x) => x.ano === atual.ano && x.mes === atual.mes) || S.sel; if (S.sel) $("#selMes").value = `${S.sel.ano}-${S.sel.mes}`; }
       await trocarAba("importar");
-      $("#previa").innerHTML = `<div class="aviso ok">✔ Gravado: ${esc(resumo)}. <a href="#" id="verPainel">Ver o painel</a></div>`;
+      $("#previa").innerHTML = `<div class="aviso ok">✔ Gravado: ${esc(resumo)}.${reaplicados ? ` Ajustes de SLA reaplicados: ${fmt(reaplicados)}.` : ""} <a href="#" id="verPainel">Ver o painel</a></div>`;
       $("#verPainel").onclick = (e) => { e.preventDefault(); trocarAba(selM.length ? "painel" : "producao"); };
     } catch (e) {
       console.error(e);
@@ -889,8 +1027,11 @@
     $("#nomeUsuario").textContent = DB.modo === "online" && S.usuario ? "👤 " + usuarioCurto(S.usuario.email) : "";
     $("#btnSair").classList.toggle("oculto", DB.modo !== "online");
     $("#seloModo").classList.toggle("oculto", DB.modo === "online");
+    const admCfg = (C.ADMS || []).map((x) => x.toLowerCase()).includes(usuarioCurto(S.usuario && S.usuario.email).toLowerCase());
+    S.adm = DB.modo === "local" || admCfg || (await DB.ehAdm().catch(() => false));
+    document.querySelectorAll(".so-adm").forEach((b) => b.classList.toggle("oculto", !S.adm));
     await carregar();
-    trocarAba(S.meses.length ? "painel" : "importar");
+    trocarAba(S.meses.length || !S.adm ? "painel" : "importar");
   }
 
   async function iniciar() {

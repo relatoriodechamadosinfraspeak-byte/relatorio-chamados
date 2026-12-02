@@ -17,6 +17,9 @@ window.CONFIG = {
   // Basta um pedaço do nome, sem acento (maiúsculas/minúsculas tanto faz).
   EXCLUIR_PRODUTIVIDADE: ["DHERCI", "EGUIMARCIO", "MARCELO BRUNO", "JOSE AMAURY", "WERLES"],
 
+  // ADM: pode importar planilhas, excluir meses e ajustar o SLA (usuário antes do @)
+  ADMS: ["marcelo.melo"],
+
   NOME_SISTEMA: "Relatório de Chamados",
   SUBTITULO: "Manutenção · Infraestrutura de Transportes",
 

@@ -46,6 +46,15 @@ O que já estiver gravado no mês é aproveitado. Por exemplo: se você enviar s
 
 A prévia mostra quantos foram eliminados e por qual motivo, com a opção de baixar a lista. Os filtros que dependem de "Fechado por" e de "Descrição do estado" só funcionam com a planilha original (Chamados Geral), porque as abas DADOS não têm essas colunas.
 
+## 🛠 Ajustes de SLA (somente ADM)
+
+- Esta aba lista os chamados "Sem SLA" do mês. Para reclassificar, marque os chamados, escolha **SLA Cumprido** ou **Não cumprido** e escreva o motivo (obrigatório).
+- O ADM vê o **% SLA real (Infraspeak)** e o **% SLA no relatório**, além do histórico de ajustes (quem, quando, motivo), com a opção de **Desfazer** e de baixar em CSV.
+- Quem não é ADM vê só o resultado final: os motivos e o histórico não aparecem.
+- Se você reenviar a planilha do mês, os ajustes são **reaplicados automaticamente**.
+- **Primeira vez:** rode o `sql/ajustes.sql` no Supabase. Os ADMs ficam na tabela `rel_adms` e na lista `ADMS` do `js/config.js`.
+- As abas **Importar Planilha** e **Ajustes de SLA** só aparecem para o ADM.
+
 ## 📅 Relatório Semanal
 
 Fica na aba **📅 Relatório Semanal**. Clique em **⬆ Enviar planilha da semana** e escolha a planilha exportada, com as colunas Data de reporte, Tipo, Edifício, Estado e Fechado por.

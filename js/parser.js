@@ -443,7 +443,7 @@
       const idx = (...ns) => { for (const n of ns) { const i = row.indexOf(norm(n)); if (i >= 0) return i; } return -1; };
       let iS = idx("SLA");
       if (iS < 0 && iT > 0 && /SLA/.test(row[iT - 1] || "")) iS = iT - 1; // aba DADOS SLA NOT: coluna A sem título próprio
-      return { linha: r, tipo: iT, edificio: iE, estado: idx("ESTADO"), resolucao: idx("RESOLUCAO"), sla: iS, fechado: idx("FECHADO POR"), descricao: idx("DESCRICAO DO ESTADO"), data: idx("DATA DE REPORTE"), id: idx("ID CHAMADO") };
+      return { linha: r, tipo: iT, edificio: iE, estado: idx("ESTADO"), resolucao: idx("RESOLUCAO"), sla: iS, fechado: idx("FECHADO POR"), descricao: idx("DESCRICAO DO ESTADO"), prioridade: idx("PRIORIDADE"), data: idx("DATA DE REPORTE"), id: idx("ID CHAMADO") };
     }
     return null;
   }
@@ -475,6 +475,7 @@
         fechado_por: vazio(fp) ? "" : String(fp).trim(),
         descricao: String(g(row, h.descricao) || "").trim(),
         id: g(row, h.id),
+        prioridade: String(g(row, h.prioridade) || "").trim(),
         data: lerData(g(row, h.data)),
       });
     }
@@ -553,7 +554,7 @@
     const mantidas = linhas.filter((l) => !l._motivo);
     if (linhas.length && !linhas.some((l) => l.fechado_por || l.descricao)) avisos.push("Esta planilha não tem as colunas \"Fechado por\" e \"Descrição do estado\": só o filtro por Tipo foi aplicado. Para aplicar todos os filtros, envie a planilha original (Chamados Geral).");
     const chamados = mantidas.map((l, i) => ({
-      linha: i + 1, tipo: l.tipo, servico: l._servico,
+      linha: i + 1, id_chamado: vazio(l.id) ? "" : String(l.id).trim(), prioridade: l.prioridade || "", tipo: l.tipo, servico: l._servico,
       edificio: l.edificio, local: localDoEdificio(l.edificio),
       estado: l.estado, resolucao: l.resolucao, sla: l.sla || "",
     }));
@@ -692,7 +693,7 @@
     return { ...r, inicio: opcoes.inicio || ini, fim: opcoes.fim || fim, inicioDetectado: ini, fimDetectado: fim, arquivo: opcoes.arquivo || "", aba: nome };
   }
 
-  const api = { estadoExcluido, motivoExclusao, situacao, analisarSemanal, classeEstado, analisar, analisarArquivo, analisarExportacao, analisarPartes, tipoDaAba, lerResumo, lerProducao, localDoEdificio, tipoServico, localPadrao, norm, MESES_PT };
+  const api = { calcular, estadoExcluido, motivoExclusao, situacao, analisarSemanal, classeEstado, analisar, analisarArquivo, analisarExportacao, analisarPartes, tipoDaAba, lerResumo, lerProducao, localDoEdificio, tipoServico, localPadrao, norm, MESES_PT };
   root.Parser = api;
   if (typeof module !== "undefined") module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

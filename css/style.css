@@ -172,3 +172,6 @@ td.calor { text-align: center; font-variant-numeric: tabular-nums; }
 .quadro-semanal td.pausa { background: #fff200; }
 .quadro-semanal .qs-atend td { background: #a9d18e; font-weight: 800; }
 .quadro-semanal .qs-atend td.num { font-size: 1.2rem; }
+
+.acao-ajuste { display: flex; gap: 14px; align-items: flex-end; flex-wrap: wrap; margin-top: 14px; padding: 14px; background: #fffaf2; border: 1px solid #f0d3a6; border-radius: 10px; }
+.acao-ajuste label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; font-size: .92rem; }
