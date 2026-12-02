@@ -80,12 +80,16 @@ window.TIPOS_SERVICO = ["Atendimento", "Eletrodoméstico", "Elétrica", "Equipam
    Basta um pedaço do texto.
    ============================================================ */
 window.FILTROS_EXCLUSAO = {
+  // Área: só ficam os chamados destas áreas (coluna "Área"; se a planilha não
+  // tiver essa coluna, vale o início do campo "Tipo"). Só no relatório mensal.
+  areaPermitida: ["INFRAESTRUTURA DE TRANSPORTES"],
   // 0) coluna "Estado" — eliminados de TODOS os relatórios (mensal e semanal):
   estado: ["AGUARDAR APROVACAO", "AGUARDANDO APROVACAO"],
   // 1) coluna "Tipo" contendo:
   tipo: [
     "DO - GESTAO AMBIENTAL - MEDICAO DE RESIDUOS (LIXO)",
     "METERING",
+    "RELACIONAMENTO E INOVACAO",
   ],
   // 2) coluna "Fechado por" — elimina TODOS os chamados destas pessoas/equipes:
   fechadoPor: [
@@ -93,14 +97,17 @@ window.FILTROS_EXCLUSAO = {
     "EDIVALDO MARCIANO DOS SANTOS",
     "WERLES JOSE BEIRIGO",
     "MARCELO BRUNO MENDES DE MELO",
+    "RELACIONAMENTO E INOVACAO",
   ],
-  // 3) chamados fechados por estas pessoas SÓ são eliminados quando a
-  //    "Descrição do estado" tiver algum dos termos abaixo:
+  // 3) chamados com Estado "Fechado", fechados por estas pessoas, SÓ são
+  //    eliminados quando a "Descrição do estado" tiver algum dos termos abaixo:
   descricao: {
     fechadoPor: ["DHERCI GOMES DOS SANTOS", "EGUIMARCIO ALVES DE CARVALHO"],
     termos: [
-      "DUPLICADO", "JA EXISTE ESTE CHAMADO", "JA EXISTEM CHAMADOS", "CHAMADO JA EXISTENTE", "DUPLICOU",
-      "ABRIR SEPARADAMENTE", "SITPASS", "EQUIPE DE LIMPEZA", "FACILITIES", "TECNOLOGIA LABTEC",
+      // chamado repetido / já existente (qualquer variação: "já existe chamado…", "já existem…", "já havia chamado…")
+      "DUPLICADO", "DUPLICOU", "JA EXISTE", "JA HAVIA CHAMADO", "CHAMADO JA EXISTENTE", "CHAMADO GENERICO",
+      // abrir em outro chamado ("abrir separadamente", "abrir por local separadamente")
+      "SEPARADAMENTE", "SITPASS", "EQUIPE DE LIMPEZA", "FACILITIES", "TECNOLOGIA LABTEC",
       "TECNOLOGIA", "LABTEC", "ACIONAR SUPERVISOR DA AREA", "DIRECIONAR A EQUIPE CORRETA",
       "PRECISA DESCREVER O MOTIVO", "QUAL LOCAL",
     ],
