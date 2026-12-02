@@ -213,13 +213,19 @@
     const tipo = norm(l.tipo), fp = norm(l.fechado_por), desc = norm(l.descricao);
     const est = estadoExcluido(l.estado);
     if (est) return "Estado: " + est;
+    const areas = (F.areaPermitida || []).map(norm);
+    if (areas.length) {
+      const area = l.area != null && l.area !== "" ? norm(l.area) : norm(String(l.tipo || "").split(" - ")[0]);
+      if (area && !areas.includes(area)) return "Área fora de Infraestrutura: " + (l.area || String(l.tipo || "").split(" - ")[0]).toUpperCase();
+    }
     const t = (F.tipo || []).find((x) => tipo.includes(norm(x)));
     if (t) return "Tipo: " + t;
     if (fp) {
       const f = (F.fechadoPor || []).find((x) => fp.includes(norm(x)));
       if (f) return "Fechado por: " + f;
       const D = F.descricao || {};
-      if ((D.fechadoPor || []).some((x) => fp.includes(norm(x))) && desc) {
+      const fechado = !l.estado || situacao(l.estado) === "atendido";
+      if (fechado && (D.fechadoPor || []).some((x) => fp.includes(norm(x))) && desc) {
         const termo = (D.termos || []).find((x) => desc.includes(norm(x)));
         if (termo) return "Descrição do estado: " + termo;
       }
@@ -443,7 +449,7 @@
       const idx = (...ns) => { for (const n of ns) { const i = row.indexOf(norm(n)); if (i >= 0) return i; } return -1; };
       let iS = idx("SLA");
       if (iS < 0 && iT > 0 && /SLA/.test(row[iT - 1] || "")) iS = iT - 1; // aba DADOS SLA NOT: coluna A sem título próprio
-      return { linha: r, tipo: iT, edificio: iE, estado: idx("ESTADO"), resolucao: idx("RESOLUCAO"), sla: iS, fechado: idx("FECHADO POR"), descricao: idx("DESCRICAO DO ESTADO"), prioridade: idx("PRIORIDADE"), data: idx("DATA DE REPORTE"), id: idx("ID CHAMADO") };
+      return { linha: r, tipo: iT, edificio: iE, estado: idx("ESTADO"), resolucao: idx("RESOLUCAO"), sla: iS, fechado: idx("FECHADO POR"), descricao: idx("DESCRICAO DO ESTADO"), prioridade: idx("PRIORIDADE"), area: idx("AREA"), data: idx("DATA DE REPORTE"), id: idx("ID CHAMADO") };
     }
     return null;
   }
@@ -476,6 +482,7 @@
         descricao: String(g(row, h.descricao) || "").trim(),
         id: g(row, h.id),
         prioridade: String(g(row, h.prioridade) || "").trim(),
+        area: h.area >= 0 ? String(g(row, h.area) || "").trim() : null,
         data: lerData(g(row, h.data)),
       });
     }
