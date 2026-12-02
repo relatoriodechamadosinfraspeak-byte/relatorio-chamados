@@ -40,10 +40,9 @@ O que já estiver gravado no mês é aproveitado. Por exemplo: se você enviar s
 
 **Chamados eliminados** (lista em `js/regras.js` → `FILTROS_EXCLUSAO`), antes de qualquer conta:
 - Estado "A aguardar aprovação" (vale também para o Relatório Semanal);
-- Área diferente de "INFRAESTRUTURA DE TRANSPORTES" (coluna Área; sem ela, o início do Tipo);
-- Tipo "DO - GESTÃO AMBIENTAL - MEDIÇÃO DE RESÍDUOS (LIXO)", "METERING" e "RELACIONAMENTO E INOVAÇÃO";
-- Fechado por: Relacionamento e Inovação, Desenvolvimento Organizacional, Edivaldo Marciano dos Santos, Werles José Beirigo e Marcelo Bruno Mendes de Melo (todos os chamados deles);
-- Fechados por Dherci ou Eguimarcio cuja "Descrição do estado" tenha: duplicado, já existe (qualquer variação), já havia chamado, chamado genérico, separadamente, SITPASS, equipe de limpeza, facilities, tecnologia, LABTEC, acionar supervisor, direcionar a equipe correta, precisa descrever o motivo, qual local.
+- Tipo "DO - GESTÃO AMBIENTAL - MEDIÇÃO DE RESÍDUOS (LIXO)" e "METERING";
+- Fechado por: Desenvolvimento Organizacional, Edivaldo Marciano dos Santos, Werles José Beirigo e Marcelo Bruno Mendes de Melo (todos os chamados deles);
+- Fechados por Dherci ou Eguimarcio cuja "Descrição do estado" tenha: duplicado, já existe, abrir separadamente, SITPASS, equipe de limpeza, facilities, tecnologia, LABTEC, acionar supervisor, direcionar a equipe correta, precisa descrever o motivo, qual local.
 
 A prévia mostra quantos foram eliminados e por qual motivo, com a opção de baixar a lista. Os filtros que dependem de "Fechado por" e de "Descrição do estado" só funcionam com a planilha original (Chamados Geral), porque as abas DADOS não têm essas colunas.
 
