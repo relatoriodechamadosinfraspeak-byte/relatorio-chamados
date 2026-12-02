@@ -208,30 +208,79 @@
 
   /* =================== LOCAIS =================== */
   async function rLocais() {
-    const m = S.sel; const locais = await locaisDe(m.ano, m.mes);
+    const m = S.sel;
+    const locais = (await locaisDe(m.ano, m.mes)).filter((l) => l.abertos);
     const temChamados = m.origem === "dados";
+    const tot = locais.reduce((t, l) => { ["abertos", "atendidos", "pendentes"].forEach((k) => (t[k] += l[k] || 0)); return t; }, { abertos: 0, atendidos: 0, pendentes: 0 });
+    const nomeMesUp = MESES[m.mes - 1].toUpperCase();
+    let modo = S.modoLocais || "cartoes", ordem = S.ordemLocais || "abertos";
     conteudo.innerHTML = `<div class="cabecalho-pag"><h2>Chamados por Local — ${nomeMes(m.ano, m.mes)}</h2>
-      <button class="sem-imprimir" id="csvLocais">⬇ Baixar (Excel/CSV)</button></div>
-      <div class="cartao"><div class="sub">Clique no cabeçalho para ordenar${temChamados ? " · clique em um local para ver os detalhes" : ""}. Metas: atendimento ${META_AT}% · SLA ${META_SLA}%.</div><div id="tabLocais"></div></div>`;
-    const tot = locais.reduce((t, l) => { ["abertos", "atendidos", "pendentes", "sla_ok", "sla_not"].forEach((k) => (t[k] += l[k] || 0)); return t; }, { abertos: 0, atendidos: 0, pendentes: 0, sla_ok: 0, sla_not: 0 });
-    tabela($("#tabLocais"), {
-      colunas: [
-        { t: "Local", k: "local", fmt: (l) => `<b>${esc(l.local)}</b>` },
-        { t: "Abertos", k: "abertos", num: 1, fmt: (l) => fmt(l.abertos) },
-        { t: "Atendidos", k: "atendidos", num: 1, fmt: (l) => fmt(l.atendidos) },
-        { t: "Pendentes", k: "pendentes", num: 1, fmt: (l) => fmt(l.pendentes) },
-        { t: "% Atend.", k: "pa", num: 1, valor: pctAtend, fmt: (l) => seloPct(pctAtend(l), META_AT) },
-        { t: "SLA OK", k: "sla_ok", num: 1, fmt: (l) => fmt(l.sla_ok) },
-        { t: "SLA não cumprido", k: "sla_not", num: 1, fmt: (l) => fmt(l.sla_not) },
-        { t: "% SLA", k: "ps", num: 1, valor: pctSla, fmt: (l) => seloPct(pctSla(l), META_SLA) },
-      ],
-      linhas: locais, ordemInicial: 1,
-      rodape: { local: "TOTAL", abertos: fmt(tot.abertos), atendidos: fmt(tot.atendidos), pendentes: fmt(tot.pendentes), pa: fmtPct(pctAtend(tot)), sla_ok: fmt(tot.sla_ok), sla_not: fmt(tot.sla_not), ps: fmtPct(pctSla(tot)) },
-      aoClicar: (l) => detalheLocal(m, l),
-    });
+        <div class="modos sem-imprimir" style="margin:0"><button class="modo" data-vis="cartoes">▦ Cartões</button><button class="modo" data-vis="tabela">☰ Tabela</button></div>
+        <label class="sem-imprimir">Ordenar: <select id="locOrd"><option value="abertos">Mais chamados</option><option value="pct_desc">Maior % atendimento</option><option value="pct_asc">Menor % atendimento</option><option value="nome">Nome do local</option><option value="relatorio">Ordem do relatório</option></select></label>
+        <button class="sem-imprimir" id="csvLocais">⬇ Baixar (Excel/CSV)</button></div>
+      <div class="loc-geral">
+        <div class="loc-geral-tit">GERAL — ${nomeMesUp}/${m.ano}</div>
+        <div class="loc-geral-nums">
+          <div><span>Aberto</span><b>${fmt(tot.abertos)}</b></div>
+          <div><span>Atendido</span><b>${fmt(tot.atendidos)}</b></div>
+          <div><span>Pendente</span><b>${fmt(tot.pendentes)}</b></div>
+          <div class="pct"><span>Porcentagem</span><b class="${pctAtend(tot) >= META_AT ? "bom" : "ruim"}">${fmtPct(pctAtend(tot), 2)}</b></div>
+        </div>
+        <div class="barra-pct"><div style="width:${Math.min(100, pctAtend(tot) || 0)}%" class="${pctAtend(tot) >= META_AT ? "bom" : "ruim"}"></div><i style="left:${META_AT}%" title="Meta ${META_AT}%"></i></div>
+        <div class="loc-legenda"><span><i class="bom"></i>na meta (≥ ${META_AT}%)</span><span><i class="ruim"></i>abaixo da meta</span><span>Porcentagem = Atendido ÷ Aberto</span>
+          <span>${locais.filter((l) => pctAtend(l) >= META_AT).length} de ${locais.length} locais na meta</span></div>
+      </div>
+      <div id="locCorpo"></div>`;
+    const ordenar = () => {
+      const ls = [...locais];
+      if (ordem === "abertos") ls.sort((a, b) => b.abertos - a.abertos);
+      else if (ordem === "pct_desc") ls.sort((a, b) => pctAtend(b) - pctAtend(a));
+      else if (ordem === "pct_asc") ls.sort((a, b) => pctAtend(a) - pctAtend(b));
+      else if (ordem === "nome") ls.sort((a, b) => a.local.localeCompare(b.local, "pt-BR"));
+      else ls.sort((a, b) => (a.ordem || 0) - (b.ordem || 0));
+      return ls;
+    };
+    const desenhar = () => {
+      document.querySelectorAll("[data-vis]").forEach((b) => b.classList.toggle("ativa", b.dataset.vis === modo));
+      $("#locOrd").value = ordem;
+      const ls = ordenar(), corpo = $("#locCorpo");
+      if (modo === "cartoes") {
+        corpo.innerHTML = `<div class="loc-grade">${ls.map((l, i) => {
+          const p = pctAtend(l), ok = p >= META_AT;
+          return `<div class="loc-cartao ${temChamados ? "clicavel" : ""}" data-i="${i}">
+            <div class="loc-cab"><span>${esc(l.local)}</span><em>${nomeMesUp}</em></div>
+            <table><tbody>
+              <tr><td>Aberto</td><td>${fmt(l.abertos)}</td></tr>
+              <tr><td>Atendido</td><td>${fmt(l.atendidos)}</td></tr>
+              <tr><td>Pendente</td><td>${fmt(l.pendentes)}</td></tr>
+              <tr class="loc-pct"><td>Porcentagem</td><td><span class="selo ${ok ? "bom" : "ruim"}">${fmtPct(p, 2)}</span></td></tr>
+            </tbody></table>
+            <div class="barra-pct fina"><div style="width:${Math.min(100, p || 0)}%" class="${ok ? "bom" : "ruim"}"></div><i style="left:${META_AT}%"></i></div>
+          </div>`;
+        }).join("")}</div>`;
+        corpo.querySelectorAll(".loc-cartao.clicavel").forEach((c) => c.addEventListener("click", () => detalheLocal(m, ls[+c.dataset.i])));
+      } else {
+        corpo.innerHTML = '<div class="cartao"><div id="tabLocais"></div></div>';
+        tabela($("#tabLocais"), {
+          colunas: [
+            { t: "Local", k: "local", fmt: (l) => `<b>${esc(l.local)}</b>` },
+            { t: "Aberto", k: "abertos", num: 1, fmt: (l) => fmt(l.abertos) },
+            { t: "Atendido", k: "atendidos", num: 1, fmt: (l) => fmt(l.atendidos) },
+            { t: "Pendente", k: "pendentes", num: 1, fmt: (l) => fmt(l.pendentes) },
+            { t: "Porcentagem", k: "pa", num: 1, valor: pctAtend, fmt: (l) => `<div class="pct-celula"><div class="barra-pct fina"><div style="width:${Math.min(100, pctAtend(l) || 0)}%" class="${pctAtend(l) >= META_AT ? "bom" : "ruim"}"></div><i style="left:${META_AT}%"></i></div>${seloPct(pctAtend(l), META_AT)}</div>` },
+          ],
+          linhas: ls,
+          rodape: { local: "TOTAL GERAL", abertos: fmt(tot.abertos), atendidos: fmt(tot.atendidos), pendentes: fmt(tot.pendentes), pa: fmtPct(pctAtend(tot), 2) },
+          aoClicar: temChamados ? (l) => detalheLocal(m, l) : null,
+        });
+      }
+    };
+    document.querySelectorAll("[data-vis]").forEach((b) => (b.onclick = () => { modo = S.modoLocais = b.dataset.vis; desenhar(); }));
+    $("#locOrd").onchange = (e) => { ordem = S.ordemLocais = e.target.value; desenhar(); };
+    desenhar();
     $("#csvLocais").onclick = () => baixarCSV(`chamados_por_local_${m.ano}-${String(m.mes).padStart(2, "0")}.csv`,
-      ["Local", "Abertos", "Atendidos", "Pendentes", "% Atendimento", "SLA OK", "SLA não cumprido", "% SLA", ...Object.keys(m.tipos || {})],
-      locais.map((l) => [l.local, l.abertos, l.atendidos, l.pendentes, fmtPct(pctAtend(l)), l.sla_ok, l.sla_not, fmtPct(pctSla(l)), ...Object.keys(m.tipos || {}).map((t) => (l.tipos || {})[t] || 0)]));
+      ["Local", "Aberto", "Atendido", "Pendente", "Porcentagem (Atendido ÷ Aberto)"],
+      [...ordenar().map((l) => [l.local, l.abertos, l.atendidos, l.pendentes, fmtPct(pctAtend(l), 2)]), ["TOTAL GERAL", tot.abertos, tot.atendidos, tot.pendentes, fmtPct(pctAtend(tot), 2)]]);
   }
 
   async function detalheLocal(m, l) {

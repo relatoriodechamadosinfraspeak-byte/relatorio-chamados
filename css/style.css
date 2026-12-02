@@ -178,3 +178,37 @@ td.calor { text-align: center; font-variant-numeric: tabular-nums; }
 
 .escopos { display: flex; gap: 6px 14px; flex-wrap: wrap; margin-top: 6px; font-weight: 500; }
 .escopos label { flex-direction: row !important; align-items: center; gap: 5px !important; font-weight: 500 !important; }
+
+/* ---------- chamados por local (cartões) ---------- */
+.loc-geral { background: #fff; border: 1px solid var(--borda); border-radius: var(--raio); box-shadow: var(--sombra); padding: 16px 20px; margin-bottom: 18px; border-top: 5px solid transparent; border-image: var(--gradiente) 1; border-image-slice: 1 0 0 0; }
+.loc-geral-tit { font-weight: 800; color: var(--grafite); font-size: 1.05rem; letter-spacing: .02em; margin-bottom: 10px; }
+.loc-geral-nums { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.loc-geral-nums div { display: flex; flex-direction: column; }
+.loc-geral-nums span { color: var(--texto-2); font-size: .88rem; font-weight: 600; }
+.loc-geral-nums b { font-size: 2rem; font-variant-numeric: tabular-nums; }
+.loc-geral-nums b.bom { color: var(--verde-escuro); } .loc-geral-nums b.ruim { color: var(--ruim); }
+.barra-pct { position: relative; height: 12px; background: #eceff3; border-radius: 99px; margin-top: 12px; overflow: visible; }
+.barra-pct > div { height: 100%; border-radius: 99px; }
+.barra-pct > div.bom { background: var(--verde); } .barra-pct > div.ruim { background: #e46a5e; }
+.barra-pct > i { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--grafite); border-radius: 2px; }
+.barra-pct.fina { height: 7px; margin-top: 8px; }
+.barra-pct.fina > i { top: -3px; bottom: -3px; }
+.loc-legenda { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 10px; font-size: .85rem; color: var(--texto-2); }
+.loc-legenda i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.loc-legenda i.bom { background: var(--verde); } .loc-legenda i.ruim { background: #e46a5e; }
+.loc-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
+.loc-cartao { background: #fff; border: 1px solid var(--borda); border-radius: 12px; box-shadow: var(--sombra); overflow: hidden; padding-bottom: 12px; transition: .15s; }
+.loc-cartao.clicavel { cursor: pointer; }
+.loc-cartao.clicavel:hover { transform: translateY(-2px); box-shadow: 0 4px 14px rgba(16,24,40,.12); }
+.loc-cab { display: flex; justify-content: space-between; align-items: center; padding: 9px 12px; background: var(--grafite); color: #fff; font-weight: 800; }
+.loc-cab em { font-style: normal; font-size: .75rem; background: var(--verde); color: #fff; padding: 2px 8px; border-radius: 6px; letter-spacing: .03em; }
+.loc-cartao table { width: 100%; font-size: .98rem; }
+.loc-cartao td { padding: 6px 12px; border-bottom: 1px solid #f0f2f5; }
+.loc-cartao td:first-child { font-style: italic; color: var(--texto-2); }
+.loc-cartao td:last-child { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.loc-cartao tr.loc-pct td { border-bottom: 0; font-style: normal; color: var(--texto); font-weight: 700; }
+.loc-cartao .barra-pct { margin: 4px 12px 0; }
+.pct-celula { display: flex; align-items: center; gap: 10px; justify-content: flex-end; }
+.pct-celula .barra-pct { width: 110px; margin: 0; }
+@media (max-width: 700px) { .loc-geral-nums { grid-template-columns: repeat(2, 1fr); } }
+@media print { .loc-grade { grid-template-columns: repeat(4, 1fr); } .loc-cartao { break-inside: avoid; } }
