@@ -742,10 +742,16 @@
         <button class="primario" id="inBtn">➕ Incluir</button>
       </div>
       <div id="inMsg"></div>
-      <details style="margin-top:12px"><summary><b>Ver os ${fmt(elim.length)} chamados eliminados deste mês</b></summary>
-        <div class="filtros" style="margin-top:10px"><input type="search" id="inFiltro" placeholder="Filtrar por número, motivo, local ou quem fechou…" style="min-width:320px" /></div>
-        <div class="tabela-wrap" style="max-height:360px"><table><thead><tr><th>Id</th><th>Motivo da eliminação</th><th>Local</th><th>Tipo de serviço</th><th>Estado</th><th>Fechado por</th><th></th></tr></thead><tbody id="inLista"></tbody></table></div>
-      </details>
+      <h3 style="margin-top:16px">Chamados eliminados na importação (${fmt(elim.length)})</h3>
+      <div class="sub mudo" style="margin-bottom:8px">Revise os chamados que os filtros tiraram do relatório. Se algum foi eliminado por engano (ex.: descrição errada, mas o chamado foi atendido), marque e clique em <b>Incluir marcados</b>. Ele volta a contar nos totais, gráficos e percentuais, conforme o "Incluir em" acima.</div>
+      <div class="filtros">
+        <input type="search" id="elBusca" placeholder="Buscar número, descrição, edifício, quem fechou…" style="min-width:280px" />
+        <select id="elMotivo"></select><select id="elLocal"></select><select id="elEstado"></select>
+        <select id="elStatus"><option value="">Incluídos e não incluídos</option><option value="nao">Só não incluídos</option><option value="incl">Só incluídos</option></select>
+        <span class="mudo" id="elConta"></span>
+      </div>
+      <div class="tabela-wrap" style="max-height:440px"><table><thead><tr><th style="width:36px"><input type="checkbox" id="elTodos" title="Marcar todos os listados" /></th><th>Id</th><th>Motivo da eliminação</th><th>Local</th><th>Tipo de serviço</th><th>Situação</th><th>SLA</th><th>Fechado por</th><th>Descrição do estado</th><th>Reportado em</th><th>Fechado em</th><th></th></tr></thead><tbody id="inLista"></tbody></table></div>
+      <div class="acao-ajuste"><div><b>Marcados:</b> <span id="elSel">0</span></div><button class="primario" id="elIncluir">➕ Incluir marcados</button><button id="elCsv">⬇ Baixar lista (Excel/CSV)</button><span class="mudo">Usa o "Incluir em" e o "Motivo" do quadro acima.</span></div>
       <h3 style="margin-top:16px">Chamados incluídos manualmente (${fmt(incl.length)})</h3>
       ${incl.length ? (() => {
         const ids = new Set(incl.map((i) => String(i.id_chamado)));
@@ -759,41 +765,74 @@
     $("#inTodos").onchange = (e) => document.querySelectorAll("[data-esc]").forEach((c) => (c.checked = e.target.checked));
     document.querySelectorAll("[data-esc]").forEach((c) => (c.onchange = () => ($("#inTodos").checked = escopoMarcado().length === ESCOPOS.length)));
 
+    // ----- lista de revisão dos eliminados (com marcação) -----
+    const marcadosEl = new Set();
+    const uniqE = (k) => [...new Set(elim.map((e) => e[k]).filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b), "pt-BR"));
+    $("#elMotivo").innerHTML = '<option value="">Todos os motivos</option>' + uniqE("motivo").map((v) => `<option>${esc(v)}</option>`).join("");
+    $("#elLocal").innerHTML = '<option value="">Todos os locais</option>' + uniqE("local").map((v) => `<option>${esc(v)}</option>`).join("");
+    $("#elEstado").innerHTML = '<option value="">Todas as situações</option>' + uniqE("estado").map((v) => `<option>${esc(v)}</option>`).join("");
     const desenharLista = () => {
-      const f = Parser.norm($("#inFiltro").value);
-      const ls = elim.filter((e) => !f || Parser.norm(`${e.id_chamado} ${e.motivo} ${e.local} ${e.fechado_por}`).includes(f)).slice(0, 500);
-      $("#inLista").innerHTML = ls.map((e) => `<tr><td>${esc(e.id_chamado || "—")}</td><td>${esc(e.motivo)}</td><td>${esc(e.local)}</td><td>${esc(e.servico)}</td><td>${esc(e.estado)}</td><td>${esc(e.fechado_por || "")}</td>
-        <td>${!e.id_chamado ? "" : incluidos.has(String(e.id_chamado)) ? '<span class="selo bom">incluído</span>' : `<button data-incl="${esc(e.id_chamado)}">Incluir</button>`}</td></tr>`).join("") || '<tr><td colspan="7" class="mudo" style="text-align:center;padding:16px">Nenhum chamado eliminado.</td></tr>';
-      $("#inLista").querySelectorAll("[data-incl]").forEach((b) => (b.onclick = () => { $("#inId").value = b.dataset.incl; incluir(); }));
+      const f = Parser.norm($("#elBusca").value), mo = $("#elMotivo").value, lo = $("#elLocal").value, es = $("#elEstado").value, st = $("#elStatus").value;
+      const ls = elim.filter((e) => (!mo || e.motivo === mo) && (!lo || e.local === lo) && (!es || e.estado === es)
+        && (!st || (st === "incl" ? incluidos.has(String(e.id_chamado)) : !incluidos.has(String(e.id_chamado))))
+        && (!f || Parser.norm(`${e.id_chamado} ${e.motivo} ${e.local} ${e.fechado_por} ${e.descricao} ${e.edificio}`).includes(f)));
+      $("#elConta").textContent = `${fmt(ls.length)} listados`;
+      $("#inLista").innerHTML = ls.map((e) => {
+        const id = String(e.id_chamado || ""), ja = incluidos.has(id);
+        return `<tr class="${ja ? "linha-ok" : ""}"><td>${id && !ja ? `<input type="checkbox" data-el="${esc(id)}" ${marcadosEl.has(id) ? "checked" : ""} />` : ""}</td>
+          <td>${esc(id || "—")}</td><td><span class="selo neutro" style="white-space:normal">${esc(e.motivo)}</span></td><td title="${esc(e.edificio)}">${esc(e.local)}</td><td>${esc(e.servico)}</td><td>${esc(e.estado)}</td><td>${esc(e.sla || "")}</td>
+          <td>${esc(e.fechado_por || "")}</td><td class="desc-estado" title="${esc(e.descricao || "")}">${esc(e.descricao || "")}</td>
+          <td>${fmtDataHora(e.data_reporte)}</td><td>${fmtDataHora(e.fechado_em)}</td>
+          <td>${!id ? '<span class="mudo">sem Id</span>' : ja ? '<span class="selo bom">✔ incluído</span>' : `<button data-incl="${esc(id)}">Incluir</button>`}</td></tr>`;
+      }).join("") || '<tr><td colspan="12" class="mudo" style="text-align:center;padding:16px">Nenhum chamado com esses filtros.</td></tr>';
+      $("#inLista").querySelectorAll("[data-el]").forEach((cb) => (cb.onchange = () => { cb.checked ? marcadosEl.add(cb.dataset.el) : marcadosEl.delete(cb.dataset.el); $("#elSel").textContent = marcadosEl.size; }));
+      $("#inLista").querySelectorAll("[data-incl]").forEach((b) => (b.onclick = () => incluirIds([b.dataset.incl])));
+      const comId = ls.filter((e) => e.id_chamado && !incluidos.has(String(e.id_chamado)));
+      $("#elTodos").checked = comId.length > 0 && comId.every((e) => marcadosEl.has(String(e.id_chamado)));
+      $("#elTodos").onchange = (ev) => { comId.forEach((e) => (ev.target.checked ? marcadosEl.add(String(e.id_chamado)) : marcadosEl.delete(String(e.id_chamado)))); desenharLista(); $("#elSel").textContent = marcadosEl.size; };
     };
-    $("#inFiltro").oninput = desenharLista;
+    ["elBusca", "elMotivo", "elLocal", "elEstado", "elStatus"].forEach((id) => $("#" + id).addEventListener("input", desenharLista));
     desenharLista();
+    $("#elIncluir").onclick = () => { if (!marcadosEl.size) return msg("alerta", "Marque pelo menos um chamado na lista de eliminados."); incluirIds([...marcadosEl]); };
+    $("#elCsv").onclick = () => baixarCSV(`chamados_eliminados_${m.ano}-${String(m.mes).padStart(2, "0")}.csv`, ["Id chamado", "Motivo da eliminação", "Local", "Edifício", "Tipo de serviço", "Estado", "SLA", "Fechado por", "Descrição do estado", "Reportado em", "Fechado em", "Incluído?"],
+      elim.map((e) => [e.id_chamado, e.motivo, e.local, e.edificio, e.servico, e.estado, e.sla, e.fechado_por, e.descricao, e.data_reporte, e.fechado_em, incluidos.has(String(e.id_chamado)) ? "sim" : "não"]));
 
     const msg = (tipo, t) => ($("#inMsg").innerHTML = `<div class="aviso ${tipo}">${t}</div>`);
-    async function incluir() {
-      const id = $("#inId").value.replace(/\D/g, "");
+    // inclui um ou vários chamados eliminados de uma vez
+    async function incluirIds(lista) {
       const escopo = escopoMarcado();
-      if (!id) return msg("alerta", "Digite o número do chamado.");
       if (!escopo.length) return msg("alerta", "Marque pelo menos um quadro em \"Incluir em\".");
-      if (incluidos.has(id)) return msg("alerta", `O chamado <b>${id}</b> já foi incluído neste mês. Para mudar onde ele aparece, retire e inclua de novo.`);
-      if (chamados.some((c) => String(c.id_chamado) === id)) return msg("info", `O chamado <b>${id}</b> não foi eliminado — ele já está no relatório de ${nomeMes(m.ano, m.mes)}.`);
-      let e = elim.find((x) => String(x.id_chamado) === id);
-      if (!e) {
-        const outros = await DB.buscarEliminado(id).catch(() => []);
-        if (outros.length) return msg("alerta", `O chamado <b>${id}</b> foi eliminado em <b>${nomeMes(outros[0].ano, outros[0].mes)}</b>. Escolha esse mês no topo da tela e inclua de novo.`);
-        return msg("erro", `Não encontrei o chamado <b>${id}</b> entre os eliminados. Confira o número ou importe de novo a planilha geral do mês.`);
+      const ok = [], avisos = [];
+      for (const bruto of lista) {
+        const id = String(bruto).replace(/\D/g, "");
+        if (!id) continue;
+        if (incluidos.has(id)) { avisos.push(`${id}: já incluído`); continue; }
+        if (chamados.some((c) => String(c.id_chamado) === id)) { avisos.push(`${id}: não foi eliminado, já está no relatório`); continue; }
+        const e = elim.find((x) => String(x.id_chamado) === id);
+        if (!e) {
+          const outros = await DB.buscarEliminado(id).catch(() => []);
+          avisos.push(outros.length ? `${id}: eliminado em ${nomeMes(outros[0].ano, outros[0].mes)} (escolha esse mês no topo)` : `${id}: não está entre os eliminados`);
+          continue;
+        }
+        ok.push(e);
       }
-      $("#inBtn").disabled = true; msg("info", `Incluindo o chamado <b>${id}</b>…`);
+      if (!ok.length) return msg(avisos.length ? "alerta" : "erro", avisos.length ? avisos.map(esc).join("<br>") : "Digite o número do chamado.");
+      if (ok.length > 1 && !confirm(`Incluir ${ok.length} chamados de volta no relatório (${escopoTexto(escopo.join(","))})?`)) return;
+      $("#inBtn").disabled = $("#elIncluir").disabled = true;
+      msg("info", `Incluindo ${fmt(ok.length)} chamado(s)…`);
       try {
-        const escStr = escopo.join(",");
-        await DB.salvarInclusao({ ano: m.ano, mes: m.mes, id_chamado: id, motivo: $("#inMotivo").value.trim(), escopo: escStr, incluido_por: S.usuario ? usuarioCurto(S.usuario.email) : "" });
-        chamados.push({ ...Parser.chamadoDeEliminado(e), escopo: escopoTodos(escStr) ? null : escStr, linha: chamados.length + 1 });
-        if (escopo.includes("producao")) await ajustarProducao(m.ano, m.mes, e, +1);
+        const escStr = escopo.join(","), por = S.usuario ? usuarioCurto(S.usuario.email) : "", motivo = $("#inMotivo").value.trim();
+        for (const e of ok) {
+          await DB.salvarInclusao({ ano: m.ano, mes: m.mes, id_chamado: String(e.id_chamado), motivo, escopo: escStr, incluido_por: por });
+          chamados.push({ ...Parser.chamadoDeEliminado(e), escopo: escopoTodos(escStr) ? null : escStr, linha: chamados.length + 1 });
+          if (escopo.includes("producao")) await ajustarProducao(m.ano, m.mes, e, +1);
+        }
         await regravarMes(m, chamados);
         await trocarAba("ajustes");
-        $("#inMsg").innerHTML = `<div class="aviso ok">✔ Chamado <b>${id}</b> (${esc(e.local)} · ${esc(e.servico)} · ${esc(e.estado)}) incluído em: <b>${escopoTexto(escStr)}</b>. Ele tinha sido eliminado por "${esc(e.motivo)}".</div>`;
-      } catch (err) { console.error(err); msg("erro", "Erro ao incluir: " + esc(err.message)); $("#inBtn").disabled = false; }
+        $("#inMsg").innerHTML = `<div class="aviso ok">✔ ${ok.length === 1 ? `Chamado <b>${esc(ok[0].id_chamado)}</b> (${esc(ok[0].local)} · ${esc(ok[0].servico)} · ${esc(ok[0].estado)}, eliminado por "${esc(ok[0].motivo)}")` : `<b>${fmt(ok.length)}</b> chamados`} incluído(s) em: <b>${escopoTexto(escStr)}</b>. Já contam nos totais, gráficos e percentuais.${ok.some((e) => e.sla === "Sem SLA") ? " Os que estão \"Sem SLA\" aparecem também na lista de Sem SLA abaixo para revisão." : ""}${avisos.length ? "<br>" + avisos.map(esc).join("<br>") : ""}</div>`;
+      } catch (err) { console.error(err); msg("erro", "Erro ao incluir: " + esc(err.message)); $("#inBtn").disabled = $("#elIncluir").disabled = false; }
     }
+    const incluir = () => incluirIds([$("#inId").value]);
     $("#inBtn").onclick = incluir;
     $("#inId").addEventListener("keydown", (ev) => { if (ev.key === "Enter") incluir(); });
 
@@ -855,7 +894,7 @@
     const uniq = (k) => [...new Set(semSla.map((c) => c[k]).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
     const opt = (l) => l.map((v) => `<option>${esc(v)}</option>`).join("");
     conteudo.innerHTML = `<div class="cabecalho-pag"><h2>🛠 Ajustes — ${nomeMes(m.ano, m.mes)}</h2><span class="selo info">visível só para o ADM</span></div>
-      <div class="cartao" style="margin-bottom:18px"><h3>➕ Incluir chamado eliminado</h3><div class="sub">Digite o número do chamado que os filtros eliminaram e escolha em quais quadros ele deve entrar.</div><div id="inclBox"><div class="mudo">Carregando…</div></div></div>
+      <div class="cartao" style="margin-bottom:18px"><h3>1️⃣ Chamados eliminados — revisar e incluir de volta</h3><div class="sub">Digite o número do chamado (ou marque na lista abaixo) e escolha em quais quadros ele deve entrar.</div><div id="inclBox"><div class="mudo">Carregando…</div></div></div>
       <div class="kpis">
         <div class="kpi"><div class="rot">% SLA real (Infraspeak)</div><div class="val">${fmtPct(pctSla(real), 2)}</div><div class="var">OK ${fmt(real.sla_ok)} · NOT ${fmt(real.sla_not)} · Sem SLA ${fmt(real.sem_sla)}</div></div>
         <div class="kpi destaque"><div class="rot">% SLA no relatório</div><div class="val">${fmtPct(pctSla(m), 2)}</div><div class="var">OK ${fmt(m.sla_ok)} · NOT ${fmt(m.sla_not)} · Sem SLA ${fmt(m.sem_sla)}</div></div>
@@ -863,7 +902,7 @@
         <div class="kpi"><div class="rot">"Sem SLA" restantes</div><div class="val">${fmt(semSla.length)}</div></div>
       </div>
       <div class="cartao">
-        <h3>Chamados "Sem SLA"</h3><div class="sub">Confira as datas e os tempos de cada chamado, marque os que foram atendidos dentro (ou fora) do prazo, escolha a nova situação e escreva o motivo. Quem não é ADM vê apenas o resultado final, sem os motivos.</div>
+        <h3>2️⃣ Chamados "Sem SLA" — revisar o SLA</h3><div class="sub">Confira as datas e os tempos de cada chamado, marque os que foram atendidos dentro (ou fora) do prazo, escolha a nova situação e escreva o motivo. Quem não é ADM vê apenas o resultado final, sem os motivos.</div>
         ${temPrazos ? `<div class="aviso info">Sugestão "Pelo prazo" calculada com os prazos do js/config.js (${Object.entries(PRAZOS).map(([k, v]) => `${esc(k)} ${v} h`).join(" · ")}), pelo tempo até <b>${C.PRAZO_BASE === "iniciar" ? "iniciar" : "fechar"}</b>. É só uma ajuda: a decisão é sua, chamado a chamado.</div>`
           : `<div class="mudo" style="font-size:.88rem;margin-bottom:8px">Dica: preencha <b>PRAZOS_SLA</b> no js/config.js (horas por prioridade) para o sistema sugerir, em cada chamado, se ficou dentro ou fora do prazo.</div>`}
         ${semId ? `<div class="aviso alerta">${fmt(semId)} chamado(s) sem "Id chamado" não podem ser ajustados — importe a planilha geral (Chamados Geral) para ter o Id.</div>` : ""}

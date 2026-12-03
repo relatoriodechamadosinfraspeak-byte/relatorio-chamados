@@ -212,3 +212,6 @@ td.calor { text-align: center; font-variant-numeric: tabular-nums; }
 .pct-celula .barra-pct { width: 110px; margin: 0; }
 @media (max-width: 700px) { .loc-geral-nums { grid-template-columns: repeat(2, 1fr); } }
 @media print { .loc-grade { grid-template-columns: repeat(4, 1fr); } .loc-cartao { break-inside: avoid; } }
+
+.desc-estado { max-width: 320px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--texto-2); }
+tr.linha-ok td { background: #f4faec; }

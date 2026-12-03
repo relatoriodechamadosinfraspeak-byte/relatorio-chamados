@@ -32,6 +32,19 @@
     // (SQL de atualização não rodado), grava sem ela em vez de dar erro
     const OPCIONAIS = ["data_reporte", "fechado_em", "tempo_iniciar", "tempo_fechar", "fechado_por", "escopo", "id_chamado", "prioridade"];
     let semColunas = new Set();
+    const semColunasTab = {};
+    async function gravarTolerante(tabela, linhas) {
+      const sem = (semColunasTab[tabela] = semColunasTab[tabela] || new Set());
+      for (;;) {
+        const ls = sem.size ? linhas.map((l) => { const x = { ...l }; sem.forEach((k) => delete x[k]); return x; }) : linhas;
+        try { await emLotes(tabela, ls); return; }
+        catch (e) {
+          const col = (String(e.message).match(/'([a-z_]+)' column/) || [])[1];
+          if (col && OPCIONAIS.includes(col) && !sem.has(col)) { sem.add(col); window.__avisoColunas = [...new Set([...(window.__avisoColunas || []), col])]; continue; }
+          throw e;
+        }
+      }
+    }
     async function gravarChamados(linhas) {
       for (;;) {
         const ls = semColunas.size ? linhas.map((l) => { const x = { ...l }; semColunas.forEach((k) => delete x[k]); return x; }) : linhas;
@@ -69,6 +82,20 @@
           sla_ok: m.totais.sla_ok, sla_not: m.totais.sla_not, sem_sla: m.totais.sem_sla,
           tipos: m.totais.tipos || {}, arquivo: info.arquivo, atualizado_por: info.usuario, atualizado_em: new Date().toISOString(),
         }));
+        // cópia de segurança do que já estava gravado: se a gravação nova falhar, volta como era
+        const backupLocais = await tudo(() => sb.from("rel_locais").select("*").eq("ano", m.ano).eq("mes", m.mes));
+        const backupCham = m.chamados && m.chamados.length ? await tudo(() => sb.from("rel_chamados").select("*").eq("ano", m.ano).eq("mes", m.mes)) : null;
+        const restaurar = async () => {
+          try {
+            await sb.from("rel_locais").delete().eq("ano", m.ano).eq("mes", m.mes);
+            if (backupLocais.length) await emLotes("rel_locais", backupLocais);
+            if (backupCham) {
+              await sb.from("rel_chamados").delete().eq("ano", m.ano).eq("mes", m.mes);
+              if (backupCham.length) await emLotes("rel_chamados", backupCham.map(({ id, ...r }) => r));
+            }
+          } catch (e) { console.error("Falha ao restaurar a cópia de segurança", e); }
+        };
+        try {
         ok(await sb.from("rel_locais").delete().eq("ano", m.ano).eq("mes", m.mes));
         ok(await sb.from("rel_chamados").delete().eq("ano", m.ano).eq("mes", m.mes));
         await emLotes("rel_locais", m.grupos.map((g) => ({
@@ -82,6 +109,7 @@
             local: c.local, estado: c.estado, resolucao: c.resolucao, sla: c.sla,
           })));
         }
+        } catch (e) { await restaurar(); throw e; }
       },
       async salvarProducao(p) {
         ok(await sb.from("rel_producao").delete().eq("ano", p.ano).eq("mes", p.mes));
@@ -112,7 +140,7 @@
       async excluirAjustes(ids) { if (ids.length) ok(await sb.from("rel_sla_ajustes").delete().in("id", ids)); },
       async salvarEliminados(ano, mes, linhas) {
         ok(await sb.from("rel_eliminados").delete().eq("ano", ano).eq("mes", mes));
-        await emLotes("rel_eliminados", linhas.map((l) => ({ ...l, ano, mes })));
+        await gravarTolerante("rel_eliminados", linhas.map((l) => ({ ...l, ano, mes })));
       },
       async listarEliminados(ano, mes) { return tudo(() => sb.from("rel_eliminados").select("*").eq("ano", ano).eq("mes", mes).order("id")); },
       async buscarEliminado(idChamado) { return ok(await sb.from("rel_eliminados").select("*").eq("id_chamado", String(idChamado)).order("ano", { ascending: false }).order("mes", { ascending: false })); },

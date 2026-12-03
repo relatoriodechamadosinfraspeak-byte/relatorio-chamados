@@ -724,13 +724,15 @@
   // chamado eliminado -> chamado do relatório (para inclusão manual)
   function chamadoDeEliminado(e) {
     return { id_chamado: e.id_chamado ? String(e.id_chamado) : "", prioridade: e.prioridade || "", tipo: e.tipo || "", servico: e.servico || tipoServico(e.tipo),
-      edificio: e.edificio || "", local: e.local || localDoEdificio(e.edificio), estado: e.estado || "", resolucao: e.resolucao || "", sla: e.sla || "" };
+      edificio: e.edificio || "", local: e.local || localDoEdificio(e.edificio), estado: e.estado || "", resolucao: e.resolucao || "", sla: e.sla || "",
+      data_reporte: e.data_reporte || null, fechado_em: e.fechado_em || null, tempo_iniciar: e.tempo_iniciar ?? null, tempo_fechar: e.tempo_fechar ?? null, fechado_por: e.fechado_por || "" };
   }
   // linha eliminada no formato de gravação
   function eliminadoParaGravar(l) {
     return { id_chamado: l.id_chamado || (l.id != null && l.id !== "" ? String(l.id).trim() : null), motivo: l._motivo || "", tipo: l.tipo || "",
       servico: l._servico || l.servico || tipoServico(l.tipo), edificio: l.edificio || "", local: l.local || localDoEdificio(l.edificio),
-      estado: l.estado || "", resolucao: l.resolucao || "", sla: l.sla || "", fechado_por: l.fechado_por || "", descricao: l.descricao || "", prioridade: l.prioridade || "" };
+      estado: l.estado || "", resolucao: l.resolucao || "", sla: l.sla || "", fechado_por: l.fechado_por || "", descricao: l.descricao || "", prioridade: l.prioridade || "",
+      data_reporte: l.data_reporte || null, fechado_em: l.fechado_em || null, tempo_iniciar: l.tempo_iniciar ?? null, tempo_fechar: l.tempo_fechar ?? null };
   }
 
   const api = { chamadoDeEliminado, eliminadoParaGravar, nomeColaborador, ehExcluidoProd: ehExcluido, calcular, estadoExcluido, motivoExclusao, situacao, analisarSemanal, classeEstado, analisar, analisarArquivo, analisarExportacao, analisarPartes, tipoDaAba, lerResumo, lerProducao, localDoEdificio, tipoServico, localPadrao, norm, MESES_PT };
