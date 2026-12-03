@@ -30,7 +30,7 @@
 
     // grava a lista de chamados; se o banco ainda não tiver alguma coluna nova
     // (SQL de atualização não rodado), grava sem ela em vez de dar erro
-    const OPCIONAIS = ["data_reporte", "fechado_em", "tempo_iniciar", "tempo_fechar", "fechado_por", "escopo", "id_chamado", "prioridade"];
+    const OPCIONAIS = ["executado_por", "data_reporte", "fechado_em", "tempo_iniciar", "tempo_fechar", "fechado_por", "escopo", "id_chamado", "prioridade"];
     let semColunas = new Set();
     const semColunasTab = {};
     async function gravarTolerante(tabela, linhas) {
@@ -105,7 +105,7 @@
         })));
         if (m.chamados && m.chamados.length) {
           await gravarChamados(m.chamados.map((c) => ({
-            ano: m.ano, mes: m.mes, linha: c.linha, id_chamado: c.id_chamado || null, prioridade: c.prioridade || null, escopo: c.escopo || null, data_reporte: c.data_reporte || null, fechado_em: c.fechado_em || null, tempo_iniciar: c.tempo_iniciar ?? null, tempo_fechar: c.tempo_fechar ?? null, fechado_por: c.fechado_por || null, tipo: c.tipo, servico: c.servico, edificio: c.edificio,
+            ano: m.ano, mes: m.mes, linha: c.linha, id_chamado: c.id_chamado || null, prioridade: c.prioridade || null, escopo: c.escopo || null, data_reporte: c.data_reporte || null, fechado_em: c.fechado_em || null, tempo_iniciar: c.tempo_iniciar ?? null, tempo_fechar: c.tempo_fechar ?? null, fechado_por: c.fechado_por || null, executado_por: c.executado_por || null, tipo: c.tipo, servico: c.servico, edificio: c.edificio,
             local: c.local, estado: c.estado, resolucao: c.resolucao, sla: c.sla,
           })));
         }
@@ -155,6 +155,9 @@
       async listarInclusoes(ano, mes) { return tudo(() => sb.from("rel_inclusoes").select("*").eq("ano", ano).eq("mes", mes).order("incluido_em", { ascending: false })); },
       async salvarInclusao(i) { ok(await sb.from("rel_inclusoes").upsert(i, { onConflict: "ano,mes,id_chamado" })); },
       async excluirInclusao(ano, mes, idChamado) { ok(await sb.from("rel_inclusoes").delete().eq("ano", ano).eq("mes", mes).eq("id_chamado", String(idChamado))); },
+      async excluirInclusoesTodas(ano, mes) { ok(await sb.from("rel_inclusoes").delete().eq("ano", ano).eq("mes", mes)); },
+      async excluirEliminados(ids) { if (ids.length) ok(await sb.from("rel_eliminados").delete().in("id", ids)); },
+      async limparEliminados(ano, mes) { ok(await sb.from("rel_eliminados").delete().eq("ano", ano).eq("mes", mes)); },
       async listarSemanas() { return tudo(() => sb.from("rel_semanal").select("*").order("inicio", { ascending: false })); },
       async salvarSemana(w) { ok(await sb.from("rel_semanal").upsert(w, { onConflict: "inicio,fim" })); },
       async excluirSemana(id) { ok(await sb.from("rel_semanal").delete().eq("id", id)); },
@@ -225,6 +228,9 @@
         mem.inclusoes.push({ ...i, id: Date.now(), incluido_em: new Date().toISOString() }); gravar();
       },
       async excluirInclusao(ano, mes, idChamado) { mem.inclusoes = (mem.inclusoes || []).filter((x) => !(x.ano === ano && x.mes === mes && String(x.id_chamado) === String(idChamado))); gravar(); },
+      async excluirInclusoesTodas(ano, mes) { mem.inclusoes = (mem.inclusoes || []).filter((x) => !(x.ano === ano && x.mes === mes)); gravar(); },
+      async excluirEliminados(ids) { mem.eliminados = (mem.eliminados || []).filter((x) => !ids.includes(x.id)); gravar(); },
+      async limparEliminados(ano, mes) { mem.eliminados = (mem.eliminados || []).filter((x) => !(x.ano === ano && x.mes === mes)); gravar(); },
       async listarSemanas() { return [...(mem.semanas || [])].sort((a, b) => (a.inicio < b.inicio ? 1 : -1)); },
       async salvarSemana(w) {
         mem.semanas = (mem.semanas || []).filter((x) => !(x.inicio === w.inicio && x.fim === w.fim));

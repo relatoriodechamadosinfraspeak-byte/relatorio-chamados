@@ -118,3 +118,31 @@ window.FILTROS_EXCLUSAO = {
    ATENDIDO = Fechado · PENDENTE = Em resolução · ABERTO = Atendido + Pendente
    (Pausado fica fora do ABERTO; "A aguardar aprovação" é eliminado — ver FILTROS_EXCLUSAO) */
 window.ESTADOS = { atendido: ["FECHADO"], pendente: ["EM RESOLUCAO"] };
+
+/* ============================================================
+   EQUIPES (produtividade separada por equipe)
+   Quem não estiver em nenhuma lista aparece em "Outros".
+   ============================================================ */
+window.EQUIPES = {
+  "Manutencionistas": [
+    "Cassio Cortez de Souza", "Davson Rocha Silva", "Gonçalo José do Amarante Neto", "Jailton dos Santos Lima",
+    "Jairo Pereira da Silva", "Joaquim Cordeiro de Jesus", "Liosmar Ferreira de Souza", "Lucas Adyell da Silva Souza",
+    "Luiz Fernando Souza Santos", "Marcelo da Silva Lima", "Marcos Campos Ferreira", "Matheus Serpa de Borba",
+    "Michael Loterio da Silva", "Miguel da Silva Araujo", "Mikael Souza Barbosa", "Romilton Rodrigues Fernandes",
+    "Silvio Jose dos Santos", "Valdemir dos Santos Oliveira", "Welbes Pimentel de Morais", "Wender Marques da Silva",
+    "Zaqueu Galvão Farias",
+  ],
+  "Pintores": ["Luciano Gomes da Silva", "Pedro Augusto da Silva Oliveira", "Valdivino Alves"],
+  "Jardineiros": [
+    "Cristiano Pereira dos Santos", "Douglas Vieira da Silva", "Franciene Sousa Rezende", "Geovane da Silva Farias",
+    "Geraldo Rodrigues de Moraes", "Josafá Moreno Prado", "José Augusto Araujo da Luz", "Josenias Batista Barbosa",
+    "Josivaldo dos Santos Targino", "Junior Jacinto Nascimento", "Pericles Pereira de Almeida", "Roselito Lemez da Cruz",
+    "Samuel Vieira da Silva",
+  ],
+};
+
+/* "Descrição do estado" com quem executou: quando um chamado FECHADO tiver
+   "Realizado ...", "Feito ...", "Concluído ...", "Executado ..." seguido do nome de
+   alguém das EQUIPES (ex.: "Realizado Welbes", "Realizada pintor Luciano"),
+   o chamado conta na produtividade dessa pessoa. */
+window.PALAVRAS_EXECUCAO = ["REALIZAD", "FEIT", "CONCLUID", "EXECUTAD"];

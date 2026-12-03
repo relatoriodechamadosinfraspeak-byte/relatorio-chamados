@@ -586,6 +586,7 @@
     const chamados = mantidas.map((l, i) => ({
       linha: i + 1, id_chamado: vazio(l.id) ? "" : String(l.id).trim(), prioridade: l.prioridade || "", tipo: l.tipo, servico: l._servico,
       data_reporte: l.data_reporte || null, fechado_em: l.fechado_em || null, tempo_iniciar: l.tempo_iniciar, tempo_fechar: l.tempo_fechar, fechado_por: l.fechado_por || "",
+      executado_por: situacao(l.estado) === "atendido" ? detectarExecutor(l.descricao) : null,
       edificio: l.edificio, local: localDoEdificio(l.edificio),
       estado: l.estado, resolucao: l.resolucao, sla: l.sla || "",
     }));
@@ -724,28 +725,79 @@
     return { ...r, inicio: opcoes.inicio || ini, fim: opcoes.fim || fim, inicioDetectado: ini, fimDetectado: fim, arquivo: opcoes.arquivo || "", aba: nome };
   }
 
+  /* ---------- equipes e "quem executou" ---------- */
+  let _equipesCache = null;
+  function equipesIdx() {
+    if (_equipesCache) return _equipesCache;
+    const pessoas = [];
+    Object.entries(root.EQUIPES || {}).forEach(([equipe, nomes]) => nomes.forEach((n) => pessoas.push({ equipe, nome: nomeColaborador(n), toks: norm(n).split(" ") })));
+    const porPrimeiro = {};
+    pessoas.forEach((p) => (porPrimeiro[p.toks[0]] = porPrimeiro[p.toks[0]] || []).push(p));
+    return (_equipesCache = { pessoas, porPrimeiro });
+  }
+  // nome qualquer -> pessoa da lista (nome completo, ou parte dele: "MARCOS CAMPOS")
+  function pessoaDaLista(nome) {
+    const t = norm(nome).split(" ").filter(Boolean);
+    if (!t.length) return null;
+    const { pessoas } = equipesIdx();
+    return pessoas.find((p) => p.toks.join(" ") === t.join(" ")) ||
+      (t.length >= 2 ? pessoas.find((p) => t.every((x) => p.toks.includes(x)) && p.toks[0] === t[0]) : null) || null;
+  }
+  function equipeDe(nome) { const p = pessoaDaLista(nome); return p ? p.equipe : "Outros"; }
+  function nomeCanonico(nome) { const p = pessoaDaLista(nome); return p ? p.nome : nomeColaborador(nome); }
+
+  // procura "Realizado/Feito/Concluído/Executado ... <nome>" na descrição do estado
+  function detectarExecutor(descricao) {
+    const d = norm(descricao).replace(/[^A-Z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+    if (!d) return null;
+    const toks = d.split(" ");
+    const verbos = (root.PALAVRAS_EXECUCAO || ["REALIZAD", "FEIT", "CONCLUID", "EXECUTAD"]).map(norm);
+    const { porPrimeiro } = equipesIdx();
+    for (let i = 0; i < toks.length; i++) {
+      if (!verbos.some((v) => toks[i].startsWith(v))) continue;
+      for (let j = i + 1; j <= Math.min(toks.length - 1, i + 6); j++) {
+        const cands = porPrimeiro[toks[j]];
+        if (!cands) continue;
+        if (cands.length === 1) return cands[0].nome;
+        const seg = toks[j + 1];
+        const um = seg && cands.filter((p) => p.toks.includes(seg));
+        if (um && um.length === 1) return um[0].nome;
+      }
+    }
+    return null;
+  }
+
   // produtividade a partir da lista de chamados do relatório:
   // conta 1 por chamado ATENDIDO (Fechado), pelo "Fechado por"; nomes da lista EXCLUIR_PRODUTIVIDADE ficam fora
   function producaoDeChamados(chamados, ano, mes) {
-    const cont = {}, fora = {};
+    const cont = {}, fora = {}, pelaDesc = {}, foraCredit = {};
     let semNome = 0;
     chamados.forEach((c) => {
       if (situacao(c.estado) !== "atendido") return;
       if (c.escopo && !String(c.escopo).split(",").includes("producao")) return;
+      // quem executou (pela descrição do estado) tem preferência sobre quem fechou
+      const exec = c.executado_por || (c.descricao ? detectarExecutor(c.descricao) : null);
+      if (exec) {
+        const fp = vazio(c.fechado_por) ? "" : nomeCanonico(c.fechado_por);
+        cont[exec] = (cont[exec] || 0) + 1;
+        if (exec !== fp) { pelaDesc[exec] = (pelaDesc[exec] || 0) + 1; if (fp && ehExcluido(fp)) foraCredit[fp] = (foraCredit[fp] || 0) + 1; }
+        return;
+      }
       if (vazio(c.fechado_por)) { semNome++; return; }
-      const nome = nomeColaborador(c.fechado_por);
+      const nome = nomeCanonico(c.fechado_por);
       if (ehExcluido(nome)) { fora[nome] = (fora[nome] || 0) + 1; return; }
       cont[nome] = (cont[nome] || 0) + 1;
     });
-    const itens = Object.entries(cont).sort((a, b) => b[1] - a[1]).map(([colaborador, quantidade], i) => ({ colaborador, quantidade, obs: "", ordem: i }));
-    return { ano, mes, itens, excluidos: fora, semNome };
+    const itens = Object.entries(cont).sort((a, b) => b[1] - a[1]).map(([colaborador, quantidade], i) => ({ colaborador, quantidade, obs: pelaDesc[colaborador] ? `${pelaDesc[colaborador]} pela descrição do estado` : "", ordem: i }));
+    return { ano, mes, itens, excluidos: fora, semNome, pelaDescricao: Object.values(pelaDesc).reduce((a, b) => a + b, 0), creditadosDeExcluidos: foraCredit };
   }
 
   // chamado eliminado -> chamado do relatório (para inclusão manual)
   function chamadoDeEliminado(e) {
     return { id_chamado: e.id_chamado ? String(e.id_chamado) : "", prioridade: e.prioridade || "", tipo: e.tipo || "", servico: e.servico || tipoServico(e.tipo),
       edificio: e.edificio || "", local: e.local || localDoEdificio(e.edificio), estado: e.estado || "", resolucao: e.resolucao || "", sla: e.sla || "",
-      data_reporte: e.data_reporte || null, fechado_em: e.fechado_em || null, tempo_iniciar: e.tempo_iniciar ?? null, tempo_fechar: e.tempo_fechar ?? null, fechado_por: e.fechado_por || "" };
+      data_reporte: e.data_reporte || null, fechado_em: e.fechado_em || null, tempo_iniciar: e.tempo_iniciar ?? null, tempo_fechar: e.tempo_fechar ?? null, fechado_por: e.fechado_por || "",
+      executado_por: situacao(e.estado) === "atendido" ? detectarExecutor(e.descricao) : null };
   }
   // linha eliminada no formato de gravação
   function eliminadoParaGravar(l) {
@@ -755,7 +807,7 @@
       data_reporte: l.data_reporte || null, fechado_em: l.fechado_em || null, tempo_iniciar: l.tempo_iniciar ?? null, tempo_fechar: l.tempo_fechar ?? null };
   }
 
-  const api = { producaoDeChamados, chamadoDeEliminado, eliminadoParaGravar, nomeColaborador, ehExcluidoProd: ehExcluido, calcular, estadoExcluido, motivoExclusao, situacao, analisarSemanal, classeEstado, analisar, analisarArquivo, analisarExportacao, analisarPartes, tipoDaAba, lerResumo, lerProducao, localDoEdificio, tipoServico, localPadrao, norm, MESES_PT };
+  const api = { detectarExecutor, equipeDe, nomeCanonico, producaoDeChamados, chamadoDeEliminado, eliminadoParaGravar, nomeColaborador, ehExcluidoProd: ehExcluido, calcular, estadoExcluido, motivoExclusao, situacao, analisarSemanal, classeEstado, analisar, analisarArquivo, analisarExportacao, analisarPartes, tipoDaAba, lerResumo, lerProducao, localDoEdificio, tipoServico, localPadrao, norm, MESES_PT };
   root.Parser = api;
   if (typeof module !== "undefined") module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

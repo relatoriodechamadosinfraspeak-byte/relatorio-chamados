@@ -422,10 +422,19 @@
   /* =================== PRODUTIVIDADE =================== */
   async function rProducao() {
     if (!S.producao.length) return semDados();
+    const EQS = [...Object.keys(window.EQUIPES || {}), "Outros"];
+    // produtividade de cada equipe separada (nomes unificados pela lista de equipes)
+    const todos = S.producao.map((p) => ({ ...p, colaborador: Parser.nomeCanonico(p.colaborador), equipe: Parser.equipeDe(p.colaborador) }));
+    const contagem = {}; todos.forEach((p) => (contagem[p.equipe] = (contagem[p.equipe] || 0) + 1));
+    const eqVis = EQS.filter((e) => e !== "Outros" || contagem.Outros);
+    if (!eqVis.includes(S.equipeProd)) S.equipeProd = eqVis[0];
+    const PR = todos.filter((p) => p.equipe === S.equipeProd);
+    const prodDoMes = (a, m) => PR.filter((p) => p.ano === a && p.mes === m).sort((x, y) => y.quantidade - x.quantidade);
     const mesesProd = [...new Set(S.producao.map((p) => chave(p.ano, p.mes)))].sort((a, b) => b - a);
     let k = S.sel && mesesProd.includes(chave(S.sel.ano, S.sel.mes)) ? chave(S.sel.ano, S.sel.mes) : mesesProd[0];
-    const colabs = [...new Set(S.producao.map((p) => p.colaborador))].sort();
-    conteudo.innerHTML = `<div class="cabecalho-pag"><h2>Produtividade da Manutenção</h2>
+    const colabs = [...new Set(PR.map((p) => p.colaborador))].sort();
+    conteudo.innerHTML = `<div class="cabecalho-pag"><h2>Produtividade — ${esc(S.equipeProd)}</h2>
+        <div class="modos sem-imprimir" style="margin:0">${eqVis.map((e) => `<button class="modo ${e === S.equipeProd ? "ativa" : ""}" data-eq="${esc(e)}">${e === "Manutencionistas" ? "🔧" : e === "Pintores" ? "🎨" : e === "Jardineiros" ? "🌿" : "👤"} ${esc(e)}</button>`).join("")}</div>
         <label>Mês: <select id="pMes">${mesesProd.map((c) => `<option value="${c}">${nomeMes(Math.floor(c / 100), c % 100)}</option>`).join("")}</select></label></div>
       <div class="kpis" id="pKpis"></div>
       <div class="grade g2">
@@ -433,9 +442,10 @@
         <div class="cartao"><h3>Ranking do mês</h3><div class="sub">Participação de cada colaborador no total</div><div id="tabP"></div></div>
       </div>
       <div class="cartao" style="margin-top:18px"><h3>Evolução por colaborador</h3>
-        <div class="filtros"><select id="pColab"><option value="">Equipe (total)</option>${colabs.map((c) => `<option>${esc(c)}</option>`).join("")}</select></div>
+        <div class="filtros"><select id="pColab"><option value="">${esc(S.equipeProd)} (total)</option>${colabs.map((c) => `<option>${esc(c)}</option>`).join("")}</select></div>
         <div class="grafico"><canvas id="gPE"></canvas></div></div>
       <div class="cartao" style="margin-top:18px"><h3>Quadro mês a mês</h3><div class="sub">Últimos 12 meses com produtividade registrada</div><div id="tabPM"></div></div>`;
+    document.querySelectorAll("[data-eq]").forEach((b) => (b.onclick = () => { S.equipeProd = b.dataset.eq; limparGraficos(); rProducao(); }));
     $("#pMes").value = k;
     let gP = null, gPE = null;
     const desenharMes = () => {
@@ -447,7 +457,13 @@
         <div class="kpi"><div class="rot">Maior produção</div><div class="val" style="font-size:1.2rem">${esc(itens[0] ? itens[0].colaborador : "—")}</div><div class="var">${itens[0] ? fmt(itens[0].quantidade) + " chamados" : ""}</div></div>`;
       const mr = S.meses.find((x) => x.ano === a && x.mes === m);
       $("#pSub").innerHTML = esc(nomeMes(a, m)) + (mr && mr.origem === "dados" && mr.atendidos != null
-        ? ` · <span class="mudo">Atendidos no relatório: <b>${fmt(mr.atendidos)}</b> · contados aqui: <b>${fmt(tot)}</b>${mr.atendidos - tot > 0 ? ` · fora da produtividade (nomes da lista de exclusão: ${esc((C.EXCLUIR_PRODUTIVIDADE || []).join(", "))}): <b>${fmt(mr.atendidos - tot)}</b>` : ""}</span>` : "");
+        ? (() => {
+            const doMes = todos.filter((p) => p.ano === a && p.mes === m);
+            const totAll = doMes.reduce((s2, p) => s2 + p.quantidade, 0);
+            const porEq = EQS.map((e) => [e, doMes.filter((p) => p.equipe === e).reduce((s2, p) => s2 + p.quantidade, 0)]).filter(([, v]) => v);
+            const pelaDesc = doMes.reduce((s2, p) => s2 + (parseInt(String(p.obs || "").match(/^(\d+) pela descri/)?.[1] || 0, 10)), 0);
+            return ` · <span class="mudo">Atendidos no relatório: <b>${fmt(mr.atendidos)}</b> · na produtividade: ${porEq.map(([e, v]) => `${esc(e)} <b>${fmt(v)}</b>`).join(" + ")} = <b>${fmt(totAll)}</b>${pelaDesc ? ` (inclui <b>${fmt(pelaDesc)}</b> pela descrição do estado: "Realizado/Feito … nome")` : ""}${mr.atendidos - totAll > 0 ? ` · fechados por nomes fora da produtividade (${esc((C.EXCLUIR_PRODUTIVIDADE || []).join(", "))}): <b>${fmt(mr.atendidos - totAll)}</b>` : ""}</span>`;
+          })() : "");
       $("#pBox").style.height = Math.max(300, itens.length * 30 + 40) + "px";
       if (gP) gP.destroy();
       gP = grafico($("#gP"), { type: "bar", data: { labels: itens.map((i) => i.colaborador), datasets: [{ label: "Chamados", data: itens.map((i) => i.quantidade), backgroundColor: COR_ATEND, ...barraOpts }] },
@@ -458,13 +474,13 @@
     const desenharEvol = () => {
       const c = $("#pColab").value;
       const ks = [...mesesProd].sort((a, b) => a - b);
-      const vals = ks.map((kk) => S.producao.filter((p) => chave(p.ano, p.mes) === kk && (!c || p.colaborador === c)).reduce((s, p) => s + p.quantidade, 0));
+      const vals = ks.map((kk) => PR.filter((p) => chave(p.ano, p.mes) === kk && (!c || p.colaborador === c)).reduce((s, p) => s + p.quantidade, 0));
       if (gPE) gPE.destroy();
       gPE = grafico($("#gPE"), { type: "line", data: { labels: ks.map((kk) => curtoMes(Math.floor(kk / 100), kk % 100)), datasets: [{ label: c || "Equipe", data: vals, borderColor: COR_ATEND, backgroundColor: COR_ATEND, borderWidth: 2, pointRadius: 4, pointHoverRadius: 6, tension: 0.25 }] },
         options: { interaction: { mode: "index", intersect: false }, plugins: { legend: { display: false } }, scales: { x: eixoX(), y: { beginAtZero: true } } } });
     };
     const ult = [...mesesProd].slice(0, 12).sort((a, b) => a - b);
-    const linhasPM = colabs.map((c) => { const o = { colaborador: c }; let t = 0; ult.forEach((kk) => { const p = S.producao.find((x) => chave(x.ano, x.mes) === kk && x.colaborador === c); o[kk] = p ? p.quantidade : null; t += p ? p.quantidade : 0; }); o.total = t; return o; }).filter((o) => o.total > 0 || ult.some((kk) => o[kk] != null));
+    const linhasPM = colabs.map((c) => { const o = { colaborador: c }; let t = 0; ult.forEach((kk) => { const p = PR.find((x) => chave(x.ano, x.mes) === kk && x.colaborador === c); o[kk] = p ? p.quantidade : null; t += p ? p.quantidade : 0; }); o.total = t; return o; }).filter((o) => o.total > 0 || ult.some((kk) => o[kk] != null));
     tabela($("#tabPM"), { colunas: [{ t: "Colaborador", k: "colaborador" }, ...ult.map((kk) => ({ t: curtoMes(Math.floor(kk / 100), kk % 100), k: kk, num: 1, fmt: (o) => (o[kk] == null ? '<span class="mudo">—</span>' : fmt(o[kk])) })), { t: "Total", k: "total", num: 1, fmt: (o) => `<b>${fmt(o.total)}</b>` }],
       linhas: linhasPM, ordemInicial: ult.length + 1 });
     $("#pMes").onchange = (e) => { k = +e.target.value; desenharMes(); };
@@ -810,9 +826,9 @@
         <select id="elStatus"><option value="">Incluídos e não incluídos</option><option value="nao">Só não incluídos</option><option value="incl">Só incluídos</option></select>
         <span class="mudo" id="elConta"></span>
       </div>
-      <div class="tabela-wrap" style="max-height:440px"><table><thead><tr><th style="width:36px"><input type="checkbox" id="elTodos" title="Marcar todos os listados" /></th><th>Id</th><th>Motivo da eliminação</th><th>Local</th><th>Tipo de serviço</th><th>Situação</th><th>SLA</th><th>Fechado por</th><th>Descrição do estado</th><th>Reportado em</th><th>Fechado em</th><th></th></tr></thead><tbody id="inLista"></tbody></table></div>
-      <div class="acao-ajuste"><div><b>Marcados:</b> <span id="elSel">0</span></div><button class="primario" id="elIncluir">➕ Incluir marcados</button><button id="elCsv">⬇ Baixar lista (Excel/CSV)</button><span class="mudo">Usa o "Incluir em" e o "Motivo" do quadro acima.</span></div>
-      <div class="cabecalho-pag" style="margin:16px 0 6px"><h3 style="margin-right:auto">Chamados incluídos manualmente (${fmt(incl.length)})</h3>${incl.length ? '<button id="inCsv">⬇ Baixar incluídos (Excel/CSV)</button>' : ""}</div>
+      <div class="tabela-wrap" style="max-height:440px"><table><thead><tr><th style="width:36px"><input type="checkbox" id="elTodos" title="Marcar todos os listados" /></th><th>Id</th><th>Motivo da eliminação</th><th>Local</th><th>Tipo de serviço</th><th>Situação</th><th>SLA</th><th>Fechado por</th><th>Descrição do estado</th><th>Reportado em</th><th>Fechado em</th><th></th><th></th></tr></thead><tbody id="inLista"></tbody></table></div>
+      <div class="acao-ajuste"><div><b>Marcados:</b> <span id="elSel">0</span></div><button class="primario" id="elIncluir">➕ Incluir marcados</button><button id="elCsv">⬇ Baixar lista (Excel/CSV)</button><button class="perigo" id="elApagarMarc">🗑 Apagar marcados da lista</button><button class="perigo" id="elLimpar">🗑 Limpar lista (${fmt(elim.length)})</button><span class="mudo">Usa o "Incluir em" e o "Motivo" do quadro acima.</span></div>
+      <div class="cabecalho-pag" style="margin:16px 0 6px"><h3 style="margin-right:auto">Chamados incluídos manualmente (${fmt(incl.length)})</h3>${incl.length ? `<button id="inCsv">⬇ Baixar incluídos (Excel/CSV)</button><button class="perigo" id="inLimpar">🗑 Retirar todos (${fmt(incl.length)})</button>` : ""}</div>
       ${incl.length ? (() => {
         const ids = new Set(incl.map((i) => String(i.id_chamado)));
         const sem = Parser.calcular(chamados.filter((c) => !ids.has(String(c.id_chamado)))).totais;
@@ -843,16 +859,32 @@
           <td>${esc(id || "—")}</td><td><span class="selo neutro" style="white-space:normal">${esc(e.motivo)}</span></td><td title="${esc(e.edificio)}">${esc(e.local)}</td><td>${esc(e.servico)}</td><td>${esc(e.estado)}</td><td>${esc(e.sla || "")}</td>
           <td>${esc(e.fechado_por || "")}</td><td class="desc-estado" title="${esc(e.descricao || "")}">${esc(e.descricao || "")}</td>
           <td>${fmtDataHora(e.data_reporte)}</td><td>${fmtDataHora(e.fechado_em)}</td>
-          <td>${!id ? '<span class="mudo">sem Id</span>' : ja ? '<span class="selo bom">✔ incluído</span>' : `<button data-incl="${esc(id)}">Incluir</button>`}</td></tr>`;
-      }).join("") || '<tr><td colspan="12" class="mudo" style="text-align:center;padding:16px">Nenhum chamado com esses filtros.</td></tr>';
+          <td>${!id ? '<span class="mudo">sem Id</span>' : ja ? '<span class="selo bom">✔ incluído</span>' : `<button data-incl="${esc(id)}">Incluir</button>`}</td>
+          <td><button class="perigo" data-apagael="${e.id}" title="Apagar este chamado da lista de eliminados">🗑</button></td></tr>`;
+      }).join("") || '<tr><td colspan="13" class="mudo" style="text-align:center;padding:16px">Nenhum chamado com esses filtros.</td></tr>';
       $("#inLista").querySelectorAll("[data-el]").forEach((cb) => (cb.onchange = () => { cb.checked ? marcadosEl.add(cb.dataset.el) : marcadosEl.delete(cb.dataset.el); $("#elSel").textContent = marcadosEl.size; }));
       $("#inLista").querySelectorAll("[data-incl]").forEach((b) => (b.onclick = () => incluirIds([b.dataset.incl])));
+      $("#inLista").querySelectorAll("[data-apagael]").forEach((b) => (b.onclick = async () => {
+        const e = elim.find((x) => String(x.id) === b.dataset.apagael);
+        if (!confirm(`Apagar o chamado ${e.id_chamado || ""} da lista de eliminados? Ele continua fora do relatório; só some desta lista.`)) return;
+        try { await DB.excluirEliminados([e.id]); trocarAba("ajustes"); } catch (err) { alert("Erro: " + err.message); }
+      }));
       const comId = ls.filter((e) => e.id_chamado && !incluidos.has(String(e.id_chamado)));
       $("#elTodos").checked = comId.length > 0 && comId.every((e) => marcadosEl.has(String(e.id_chamado)));
       $("#elTodos").onchange = (ev) => { comId.forEach((e) => (ev.target.checked ? marcadosEl.add(String(e.id_chamado)) : marcadosEl.delete(String(e.id_chamado)))); desenharLista(); $("#elSel").textContent = marcadosEl.size; };
     };
     ["elBusca", "elMotivo", "elLocal", "elEstado", "elStatus"].forEach((id) => $("#" + id).addEventListener("input", desenharLista));
     desenharLista();
+    $("#elApagarMarc").onclick = async () => {
+      const lista = elim.filter((e) => marcadosEl.has(String(e.id_chamado)));
+      if (!lista.length) return msg("alerta", "Marque os chamados que quer apagar da lista.");
+      if (!confirm(`Apagar ${lista.length} chamado(s) da lista de eliminados? Eles continuam fora do relatório; só somem desta lista.`)) return;
+      try { await DB.excluirEliminados(lista.map((e) => e.id)); trocarAba("ajustes"); } catch (err) { alert("Erro: " + err.message); }
+    };
+    $("#elLimpar").onclick = async () => {
+      if (!confirm(`Limpar TODA a lista de eliminados de ${nomeMes(m.ano, m.mes)} (${elim.length} chamados)? Eles continuam fora do relatório; a lista volta quando você importar a planilha de novo.`)) return;
+      try { await DB.limparEliminados(m.ano, m.mes); trocarAba("ajustes"); } catch (err) { alert("Erro: " + err.message); }
+    };
     $("#elIncluir").onclick = () => { if (!marcadosEl.size) return msg("alerta", "Marque pelo menos um chamado na lista de eliminados."); incluirIds([...marcadosEl]); };
     $("#elCsv").onclick = () => baixarCSV(`chamados_eliminados_${m.ano}-${String(m.mes).padStart(2, "0")}.csv`, ["Id chamado", "Motivo da eliminação", "Local", "Edifício", "Tipo de serviço", "Estado", "SLA", "Fechado por", "Descrição do estado", "Reportado em", "Fechado em", "Incluído?"],
       elim.map((e) => [e.id_chamado, e.motivo, e.local, e.edificio, e.servico, e.estado, e.sla, e.fechado_por, e.descricao, e.data_reporte, e.fechado_em, incluidos.has(String(e.id_chamado)) ? "sim" : "não"]));
@@ -896,6 +928,16 @@
     $("#inBtn").onclick = incluir;
     $("#inId").addEventListener("keydown", (ev) => { if (ev.key === "Enter") incluir(); });
 
+    if ($("#inLimpar")) $("#inLimpar").onclick = async () => {
+      if (!confirm(`Retirar TODOS os ${incl.length} chamados incluídos de ${nomeMes(m.ano, m.mes)}? Eles voltam a ficar eliminados e saem dos totais.`)) return;
+      try {
+        const ids = new Set(incl.map((i) => String(i.id_chamado)));
+        await DB.excluirInclusoesTodas(m.ano, m.mes);
+        const restantes = chamados.filter((c) => !ids.has(String(c.id_chamado))).map((c, k) => ({ ...c, linha: k + 1 }));
+        await regravarMes(m, restantes);
+        trocarAba("ajustes");
+      } catch (e) { alert("Erro: " + e.message); }
+    };
     if ($("#inCsv")) $("#inCsv").onclick = () => baixarCSV(`chamados_incluidos_${m.ano}-${String(m.mes).padStart(2, "0")}.csv`,
       ["Id chamado", "Local", "Edifício", "Tipo de serviço", "Situação", "SLA", "Fechado por", "Descrição do estado", "Reportado em", "Fechado em", "Eliminado por", "Incluído em", "Motivo da inclusão", "Incluído por", "Quando"],
       incl.map((i) => { const e = elim.find((x) => String(x.id_chamado) === String(i.id_chamado)) || {}; const c = chamados.find((x) => String(x.id_chamado) === String(i.id_chamado)) || {};
@@ -988,7 +1030,7 @@
         </div>
         <div id="ajStatus"></div>
       </div>
-      <div class="cartao" style="margin-top:18px"><div class="cabecalho-pag" style="margin:0 0 8px"><h3 style="margin-right:auto">Histórico de ajustes do mês</h3><button id="ajCsv">⬇ Baixar (Excel/CSV)</button></div><div id="ajHist"></div></div>`;
+      <div class="cartao" style="margin-top:18px"><div class="cabecalho-pag" style="margin:0 0 8px"><h3 style="margin-right:auto">Histórico de ajustes do mês</h3><button id="ajCsv">⬇ Baixar (Excel/CSV)</button>${ajustes.length ? `<button class="perigo" id="ajLimpar">🗑 Desfazer todos (${fmt(ajustes.length)})</button>` : ""}</div><div id="ajHist"></div></div>`;
 
     secaoInclusao(m, chamados);
     const marcados = new Set();
@@ -1048,6 +1090,16 @@
         trocarAba("ajustes");
       } catch (e) { alert("Erro: " + e.message); }
     }));
+    if ($("#ajLimpar")) $("#ajLimpar").onclick = async () => {
+      if (!confirm(`Desfazer TODOS os ${ajustes.length} ajustes de SLA de ${nomeMes(m.ano, m.mes)}? Os chamados voltam para "Sem SLA". Não dá para desfazer.`)) return;
+      try {
+        const mapa = {}; ajustes.forEach((a) => (mapa[String(a.id_chamado)] = a));
+        chamados.forEach((c) => { const a = mapa[String(c.id_chamado)]; if (a && c.sla === a.sla_novo) c.sla = a.sla_original; });
+        await DB.excluirAjustes(ajustes.map((a) => a.id));
+        await regravarMes(m, chamados);
+        trocarAba("ajustes");
+      } catch (e) { alert("Erro: " + e.message); }
+    };
     $("#ajCsv").onclick = () => baixarCSV(`ajustes_sla_${m.ano}-${String(m.mes).padStart(2, "0")}.csv`, ["Id chamado", "Local", "Edifício", "Tipo", "SLA original", "SLA ajustado", "Motivo", "Ajustado por", "Quando"],
       ajustes.map((a) => [a.id_chamado, a.local, a.edificio, a.tipo, a.sla_original, a.sla_novo, a.motivo, a.ajustado_por, new Date(a.ajustado_em).toLocaleString("pt-BR")]));
   }
