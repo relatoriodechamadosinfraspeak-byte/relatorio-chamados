@@ -1,0 +1,406 @@
+/* ============================================================
+   RELATÓRIOS PARA BAIXAR (PDF e Excel) no formato das planilhas
+   mensais: Índice de Atendimento (Chamados por Local), SLA,
+   Tipos de Serviço e Produtividade.
+
+   • A ORDEM dos quadros segue as planilhas modelo. Para mudar,
+     edite as listas LAYOUT_* abaixo (use o nome do local como
+     aparece no sistema). null = espaço vazio;
+     "CONSOLIDADO" = quadro do total.
+   • Locais que aparecerem nos dados e não estiverem na lista
+     entram no final, automaticamente.
+   ============================================================ */
+(function () {
+  /* ---------- layouts (iguais às planilhas modelo) ---------- */
+  const LAYOUT_LOCAIS = {
+    colunas: 6,
+    quadros: [
+      "BANDEIRAS", "GYN VIVA", "PRAÇA A", "CRUZEIRO", "H.PINHEIRO", "EST. BRT NS",
+      "GARAVELO", "V.CRUZ", "BIBLIA", "V.JARDIM", "PA'S", "LOJA SITPASS",
+      "MARANATA", "NEROPOLIS", "N.MUNDO", "R.BOSQUE", "EST. BRT LO", "SEDE",
+      "ARAGUAIA", "GOIANIRA", "S.CANEDO", "P.GARCIA", "SET", "GALPÃO",
+      "V.BRASILIA", "P.PELAGIO", "TRINDADE", "CONSOLIDADO", null, null,
+      "P.OESTE", "DERGO", "ISIDORIA",
+    ],
+    rotulos: { "V.CRUZ": "V. CRUZ", "N.MUNDO": "N. MUNDO", "R.BOSQUE": "R. BOSQUE", "S.CANEDO": "S. CANEDO", "P.GARCIA": "P. GARCIA", "H.PINHEIRO": "H. PINHEIRO" },
+  };
+  const LAYOUT_SLA = {
+    colunas: 5,
+    quadros: [
+      "BANDEIRAS", "GARAVELO", "MARANATA", "ARAGUAIA", "V.BRASILIA",
+      "P.OESTE", "GYN VIVA", "V.CRUZ", "NEROPOLIS", "GOIANIRA",
+      "P.PELAGIO", "DERGO", "PRAÇA A", "BIBLIA", "N.MUNDO",
+      "S.CANEDO", "TRINDADE", "ISIDORIA", "CRUZEIRO", "V.JARDIM",
+      "R.BOSQUE", "P.GARCIA", "H.PINHEIRO", "PA'S", "EST. BRT LO",
+      "EST. BRT NS", "LOJA SITPASS", "SEDE", "SET", "GALPÃO",
+      null, null, null, null, "CONSOLIDADO",
+    ],
+    rotulos: LAYOUT_LOCAIS.rotulos,
+  };
+  const LAYOUT_TIPOS = {
+    colunas: 6,
+    quadros: [
+      "BANDEIRAS", "ISIDORIA", "V.CRUZ", "GARAVELO", "CRUZEIRO", null,
+      "NEROPOLIS", "MARANATA", "V.JARDIM", "GOIANIRA", "ARAGUAIA", null,
+      "R.BOSQUE", "P.PELAGIO", "V.BRASILIA", "P.GARCIA", "DERGO", null,
+      "P.OESTE", "H.PINHEIRO", "PRAÇA A", "GYN VIVA", "PA'S", null,
+      "BIBLIA", "EST. BRT LO", "EST. BRT NS", "LOJA SITPASS", "SEDE", null,
+      "TRINDADE", "S.CANEDO", "N.MUNDO", "SET", "GALPÃO", "CONSOLIDADO",
+    ],
+    rotulos: { "V.CRUZ": "V. CRUZ", "R.BOSQUE": "R. BOSQUE", "S.CANEDO": "S. CANEDO", "P.GARCIA": "P. GARCIA", "H.PINHEIRO": "H. PINHEIRO",
+      "V.BRASILIA": "VILA BRASILIA", "EST. BRT LO": "ESTAÇÕES BRT L-O", "EST. BRT NS": "ESTAÇÕES BRT N-S", "SEDE": "SEDE REDEMOB" },
+  };
+
+  /* ---------- cores das planilhas modelo ---------- */
+  const COR = {
+    titulo: "F8CBAD", verde: "7AB51D", branco: "FFFFFF", total: "F4B084",
+    slaOk: "B4C6E7", slaNot: "FFD966", amareloClaro: "FFE699",
+    verdeEsc: "548235", verdeClaro: "A9D08E", azulClaro: "BDD7EE", azulCab: "8EA9DB",
+  };
+
+  const MESES = ["JANEIRO", "FEVEREIRO", "MARÇO", "ABRIL", "MAIO", "JUNHO", "JULHO", "AGOSTO", "SETEMBRO", "OUTUBRO", "NOVEMBRO", "DEZEMBRO"];
+  const pctNum = (a, b) => (b ? a / b : 0);
+
+  /* ============ modelo de planilha (usado pelo PDF e pelo Excel) ============ */
+  function novaFolha(orientacao) {
+    return { orientacao, cel: {}, merges: [], larg: {}, alt: {}, maxR: 1, maxC: 1 };
+  }
+  function por(f, r, c, v, e) {
+    f.cel[r + ":" + c] = { v, e: e || {} };
+    f.maxR = Math.max(f.maxR, r); f.maxC = Math.max(f.maxC, c);
+  }
+  const larguraTexto = (s, tam) => String(s).length * (tam || 12) / 11 * 1.18 + 3;
+
+  /* quadro de 2 colunas: cabeçalho (nome | MÊS) e linhas rótulo | valor */
+  function quadro(f, r0, c0, titulo, mesUp, linhas, opc) {
+    const o = opc || {};
+    const alinhaRot = o.alinhaRot || "right";
+    const n = linhas.length;
+    const borda = (i, lado) => {
+      // contorno grosso, divisões internas finas
+      const ult = i === n; // índice 0 = cabeçalho
+      return { t: i <= 1 ? "medium" : "thin", b: i === 0 || ult ? "medium" : "thin", l: lado === 0 ? "medium" : "thin", r: lado === 1 ? "medium" : "thin" };
+    };
+    por(f, r0, c0, titulo, { b: 1, sz: 12, al: "center", bd: borda(0, 0), fill: o.fillTitulo, i: !!o.fillTitulo, ...(o.estTitulo || {}) });
+    por(f, r0, c0 + 1, mesUp, { b: 1, sz: 12, al: "center", fill: COR.verde, cor: COR.branco, bd: borda(0, 1) });
+    linhas.forEach((ln, k) => {
+      const i = k + 1;
+      por(f, r0 + i, c0, ln.rot, { i: 1, sz: 12, al: alinhaRot, bd: borda(i, 0), ...(ln.er || {}) });
+      por(f, r0 + i, c0 + 1, ln.val, { sz: 12, al: "center", bd: borda(i, 1), ...(ln.ev || {}) });
+    });
+    f.larg[c0] = Math.max(f.larg[c0] || 0, larguraTexto(titulo, 12), ...linhas.map((ln) => larguraTexto(ln.rot, (ln.er && ln.er.sz) || 12)));
+    f.larg[c0 + 1] = Math.max(f.larg[c0 + 1] || 0, 14);
+    return n + 1;
+  }
+
+  /* distribui os quadros na grade (2 colunas cada + 1 de espaço) */
+  function grade(f, layout, extras, desenhar, alturaQuadro, alturaConsol) {
+    const lista = [...layout.quadros];
+    if (extras.length) {
+      // completa a última linha e segue para as próximas
+      const resto = lista.length % layout.colunas;
+      if (resto) for (let i = resto; i < layout.colunas; i++) lista.push(null);
+      // usa espaços vazios que sobraram (exceto ao lado do consolidado)
+      extras.forEach((x) => lista.push(x));
+    }
+    const linhasGrade = Math.ceil(lista.length / layout.colunas);
+    let r = 3;
+    for (let lg = 0; lg < linhasGrade; lg++) {
+      const doGrupo = lista.slice(lg * layout.colunas, (lg + 1) * layout.colunas);
+      let alt = 0;
+      doGrupo.forEach((nome, ci) => {
+        if (!nome) return;
+        const c = 2 + ci * 3;
+        alt = Math.max(alt, desenhar(nome, r, c));
+      });
+      if (!alt) alt = alturaQuadro;
+      r += alt + 1;
+    }
+    // larguras das colunas de espaço
+    for (let ci = 0; ci < layout.colunas - 1; ci++) f.larg[4 + ci * 3] = 4;
+    f.larg[1] = 3;
+    return r;
+  }
+
+  function titulo(f, texto, ultimaCol, tam) {
+    for (let c = 2; c <= ultimaCol; c++) por(f, 2, c, c === 2 ? texto : "", { b: 1, sz: tam || 16, al: "center", fill: COR.titulo, bd: { t: "medium", b: "medium", l: c === 2 ? "medium" : null, r: c === ultimaCol ? "medium" : null } });
+    f.merges.push([2, 2, 2, ultimaCol]);
+    f.alt[2] = 22;
+  }
+
+  function extrasDe(layout, locais, temDado) {
+    const conhecidos = new Set(layout.quadros.filter(Boolean));
+    return locais.filter((l) => !conhecidos.has(l.local) && temDado(l)).map((l) => l.local)
+      .sort((a, b) => a.localeCompare(b, "pt-BR"));
+  }
+  const rotuloDe = (layout, nome) => layout.rotulos[nome] || nome;
+
+  /* ================== 1) CHAMADOS POR LOCAL (Índice de Atendimento) ================== */
+  function folhaLocais(m, locais) {
+    const f = novaFolha("landscape"), mesUp = MESES[m.mes - 1];
+    const idx = {}; locais.forEach((l) => (idx[l.local] = l));
+    const tot = locais.reduce((t, l) => ({ a: t.a + (l.abertos || 0), at: t.at + (l.atendidos || 0), p: t.p + (l.pendentes || 0) }), { a: 0, at: 0, p: 0 });
+    const extras = extrasDe(LAYOUT_LOCAIS, locais, (l) => l.abertos);
+    grade(f, LAYOUT_LOCAIS, extras, (nome, r, c) => {
+      if (nome === "CONSOLIDADO") {
+        return quadro(f, r, c, "CONSOLIDADO", mesUp, [
+          { rot: "ABERTO", val: tot.a }, { rot: "ATENDIDO", val: tot.at }, { rot: "PENDENTE", val: tot.p },
+          { rot: "TOTAL", val: pctNum(tot.at, tot.a), er: { b: 1, sz: 16, fill: COR.total }, ev: { pct: 1 } },
+        ], { alinhaRot: "center" });
+      }
+      const l = idx[nome] || {};
+      return quadro(f, r, c, rotuloDe(LAYOUT_LOCAIS, nome), mesUp, [
+        { rot: "ABERTO", val: l.abertos || 0 }, { rot: "ATENDIDO", val: l.atendidos || 0 }, { rot: "PENDENTE", val: l.pendentes || 0 },
+      ], { alinhaRot: "center" });
+    }, 4);
+    titulo(f, `CHAMADOS - ${mesUp} ${m.ano}`, 2 + (LAYOUT_LOCAIS.colunas - 1) * 3 + 1);
+    return f;
+  }
+
+  /* ================== 2) SLA ================== */
+  function folhaSla(m, locais) {
+    const f = novaFolha("landscape"), mesUp = MESES[m.mes - 1];
+    const idx = {}; locais.forEach((l) => (idx[l.local] = l));
+    const T = locais.reduce((t, l) => ({ a: t.a + (l.abertos || 0), ok: t.ok + (l.sla_ok || 0), not: t.not + (l.sla_not || 0) }), { a: 0, ok: 0, not: 0 });
+    const extras = extrasDe(LAYOUT_SLA, locais, (l) => l.abertos || (l.sla_ok || 0) + (l.sla_not || 0));
+    grade(f, LAYOUT_SLA, extras, (nome, r, c) => {
+      if (nome === "CONSOLIDADO") {
+        return quadro(f, r, c, "CONSOLIDADO", mesUp, [
+          { rot: "TOTAL CHAMADOS ABERTOS", val: T.a, er: { b: 1, fill: COR.slaOk } },
+          { rot: "TOTAL CHAMADOS FECHADOS SLA OK", val: T.ok + T.not, er: { b: 1, fill: COR.verdeEsc, cor: COR.branco }, ev: { fill: COR.verdeClaro } },
+          { rot: "SLA Cumprido", val: T.ok, er: { fill: COR.amareloClaro }, ev: { b: 1, fill: COR.slaOk } },
+          { rot: "SLA Não Cumprido", val: T.not, er: { fill: COR.amareloClaro }, ev: { b: 1, fill: COR.slaNot } },
+          { rot: "%(PORCENTAGEM)", val: pctNum(T.ok, T.ok + T.not), er: { b: 1, sz: 16, fill: COR.total }, ev: { pct: 1 } },
+        ]);
+      }
+      const l = idx[nome] || {}, ok = l.sla_ok || 0, not = l.sla_not || 0;
+      return quadro(f, r, c, rotuloDe(LAYOUT_SLA, nome), mesUp, [
+        { rot: "ABERTO", val: l.abertos || 0 }, { rot: "FECHADO", val: ok + not },
+        { rot: "SLA OK", val: ok, ev: { b: 1, fill: COR.slaOk } }, { rot: "SLA NOT", val: not, ev: { b: 1, fill: COR.slaNot } },
+        { rot: "%(PORCENTAGEM)", val: pctNum(ok, ok + not), ev: { pct: 1 } },
+      ]);
+    }, 6);
+    titulo(f, `SLA MÊS ${mesUp} ${m.ano}`, 2 + (LAYOUT_SLA.colunas - 1) * 3 + 1);
+    return f;
+  }
+
+  /* ================== 3) TIPOS DE SERVIÇO ================== */
+  function folhaTipos(m, locais, tiposLista) {
+    const f = novaFolha("landscape"), mesUp = MESES[m.mes - 1];
+    const idx = {}; locais.forEach((l) => (idx[l.local] = l));
+    const tipos = tiposLista && tiposLista.length ? tiposLista : (window.TIPOS_SERVICO || []);
+    const totTipos = {}; tipos.forEach((t) => (totTipos[t] = 0));
+    locais.forEach((l) => tipos.forEach((t) => (totTipos[t] += (l.tipos || {})[t] || 0)));
+    const extras = extrasDe(LAYOUT_TIPOS, locais, (l) => Object.values(l.tipos || {}).some((v) => v));
+    grade(f, LAYOUT_TIPOS, extras, (nome, r, c) => {
+      if (nome === "CONSOLIDADO") {
+        const tt = tipos.reduce((s, t) => s + totTipos[t], 0);
+        // o consolidado começa uma linha acima, como no modelo
+        return quadro(f, r - 1, c, "CONSOLIDADO", mesUp, [
+          ...tipos.map((t) => ({ rot: t, val: totTipos[t] })),
+          { rot: "TOTAL", val: tt, er: { b: 1, sz: 16, fill: COR.azulClaro } },
+        ], { fillTitulo: COR.total, estTitulo: { sz: 14, al: "right" } }) - 1;
+      }
+      const l = idx[nome] || {};
+      return quadro(f, r, c, rotuloDe(LAYOUT_TIPOS, nome), mesUp, tipos.map((t) => ({ rot: t, val: (l.tipos || {})[t] || 0, ev: { sz: 11 } })));
+    }, tipos.length + 1);
+    titulo(f, `TIPOS DE SERVIÇO ${mesUp} ${m.ano}`, 2 + (LAYOUT_TIPOS.colunas - 1) * 3 + 1, 14);
+    return f;
+  }
+
+  /* ================== 4) PRODUTIVIDADE ================== */
+  const SINGULAR = { Manutencionistas: "Manutencionista", Pintores: "Pintor", Jardineiros: "Jardineiro" };
+  function folhaProducao(ano, mes, equipe, itens) {
+    const f = novaFolha("portrait");
+    const bd = { t: "thin", b: "thin", l: "medium", r: "medium" };
+    for (let c = 2; c <= 3; c++) por(f, 2, c, c === 2 ? `${MESES[mes - 1]} / ${ano}` : "", { b: 1, sz: 18, al: "center", fill: COR.total, bd: { t: "medium", b: "medium", l: c === 2 ? "medium" : null, r: c === 3 ? "medium" : null } });
+    f.merges.push([2, 2, 2, 3]);
+    por(f, 3, 2, SINGULAR[equipe] || "Colaborador", { b: 1, sz: 16, al: "center", fill: COR.azulCab, bd: { ...bd, b: "medium" } });
+    por(f, 3, 3, "Quantidade de Chamados", { b: 1, sz: 16, al: "center", fill: COR.azulCab, bd: { ...bd, b: "medium" } });
+    itens.forEach((it, i) => {
+      const ult = i === itens.length - 1;
+      por(f, 4 + i, 2, it.colaborador, { sz: 12, al: "left", bd: { ...bd, r: "thin", b: ult ? "medium" : "thin" } });
+      por(f, 4 + i, 3, it.quantidade, { sz: 12, al: "center", bd: { ...bd, l: "thin", b: ult ? "medium" : "thin" } });
+    });
+    f.alt[2] = 24; f.alt[3] = 21;
+    f.larg[1] = 3;
+    f.larg[2] = Math.max(37, ...itens.map((it) => larguraTexto(it.colaborador, 12)));
+    f.larg[3] = 34;
+    return f;
+  }
+
+  /* ================== saída: EXCEL (.xlsx próprio, sem bibliotecas) ================== */
+  const xmlEsc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "");
+  const colLetra = (c) => { let s = ""; while (c > 0) { const r = (c - 1) % 26; s = String.fromCharCode(65 + r) + s; c = Math.floor((c - 1) / 26); } return s; };
+
+  function xlsxBytes(f, nomeAba) {
+    const fonts = ['<font><sz val="11"/><name val="Calibri"/><family val="2"/></font>'], fills = ['<fill><patternFill patternType="none"/></fill>', '<fill><patternFill patternType="gray125"/></fill>'], borders = ["<border><left/><right/><top/><bottom/><diagonal/></border>"], xfs = ['<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'];
+    const ach = (arr, x) => { let i = arr.indexOf(x); if (i < 0) { arr.push(x); i = arr.length - 1; } return i; };
+    const estilo = (e) => {
+      const font = `<font>${e.b ? "<b/>" : ""}${e.i ? "<i/>" : ""}<sz val="${e.sz || 11}"/>${e.cor ? `<color rgb="FF${e.cor}"/>` : ""}<name val="Calibri"/><family val="2"/></font>`;
+      const fill = e.fill ? `<fill><patternFill patternType="solid"><fgColor rgb="FF${e.fill}"/><bgColor indexed="64"/></patternFill></fill>` : fills[0];
+      const b = e.bd || {}, lado = (n, v) => (v ? `<${n} style="${v}"><color indexed="64"/></${n}>` : `<${n}/>`);
+      const border = `<border>${lado("left", b.l)}${lado("right", b.r)}${lado("top", b.t)}${lado("bottom", b.b)}<diagonal/></border>`;
+      const fi = ach(fonts, font), fl = ach(fills, fill), bo = ach(borders, border);
+      const nf = e.pct ? 10 : 0;
+      const xf = `<xf numFmtId="${nf}" fontId="${fi}" fillId="${fl}" borderId="${bo}" xfId="0" applyFont="1" applyFill="1" applyBorder="1"${nf ? ' applyNumberFormat="1"' : ""} applyAlignment="1"><alignment horizontal="${e.al || "general"}" vertical="center"/></xf>`;
+      return ach(xfs, xf);
+    };
+    const linhas = {};
+    Object.entries(f.cel).forEach(([k, cel]) => { const [r, c] = k.split(":").map(Number); (linhas[r] = linhas[r] || []).push([c, cel]); });
+    let sheetData = "";
+    for (let r = 1; r <= f.maxR; r++) {
+      const cs = (linhas[r] || []).sort((a, b) => a[0] - b[0]);
+      const ht = f.alt[r] || 15.75;
+      sheetData += `<row r="${r}" ht="${ht}" customHeight="1">`;
+      cs.forEach(([c, cel]) => {
+        const ref = colLetra(c) + r, s = estilo(cel.e);
+        if (cel.v === "" || cel.v == null) sheetData += `<c r="${ref}" s="${s}"/>`;
+        else if (typeof cel.v === "number") sheetData += `<c r="${ref}" s="${s}"><v>${cel.v}</v></c>`;
+        else sheetData += `<c r="${ref}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${xmlEsc(cel.v)}</t></is></c>`;
+      });
+      sheetData += "</row>";
+    }
+    let cols = "";
+    for (let c = 1; c <= f.maxC; c++) cols += `<col min="${c}" max="${c}" width="${(f.larg[c] || 9).toFixed(2)}" customWidth="1"/>`;
+    const merges = f.merges.length ? `<mergeCells count="${f.merges.length}">${f.merges.map(([r1, c1, r2, c2]) => `<mergeCell ref="${colLetra(c1)}${r1}:${colLetra(c2)}${r2}"/>`).join("")}</mergeCells>` : "";
+    const ultima = colLetra(f.maxC + 1) + (f.maxR + 1);
+    const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:${colLetra(f.maxC)}${f.maxR}"/><sheetViews><sheetView showGridLines="0" workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>${cols}</cols><sheetData>${sheetData}</sheetData>${merges}<printOptions horizontalCentered="1"/><pageMargins left="0.25" right="0.25" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="${f.orientacao}" fitToWidth="1" fitToHeight="1"/></worksheet>`;
+    const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="${fonts.length}">${fonts.join("")}</fonts><fills count="${fills.length}">${fills.join("")}</fills><borders count="${borders.length}">${borders.join("")}</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${xfs.length}">${xfs.join("")}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+    const aba = xmlEsc(String(nomeAba || "Relatório").replace(/[\\/?*[\]:]/g, " ").slice(0, 31));
+    const arquivos = {
+      "[Content_Types].xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`,
+      "_rels/.rels": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+      "xl/workbook.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${aba}" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm.Print_Area" localSheetId="0">'${aba.replace(/'/g, "''")}'!$A$1:$${ultima.replace(/(\D+)(\d+)/, "$1$$$2")}</definedName></definedNames></workbook>`,
+      "xl/_rels/workbook.xml.rels": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`,
+      "xl/styles.xml": styles,
+      "xl/worksheets/sheet1.xml": sheet,
+    };
+    return zip(arquivos);
+  }
+
+  /* ZIP simples (sem compressão) */
+  const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  const crc32 = (b) => { let c = 0xffffffff; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  function zip(arquivos) {
+    const enc = new TextEncoder(), partes = [], central = [];
+    let off = 0;
+    const u16 = (v) => [v & 255, (v >>> 8) & 255], u32 = (v) => [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255];
+    Object.entries(arquivos).forEach(([nome, txt]) => {
+      const n = enc.encode(nome), d = enc.encode(txt), crc = crc32(d);
+      const cab = [...u32(0x04034b50), ...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(d.length), ...u32(d.length), ...u16(n.length), ...u16(0)];
+      partes.push(new Uint8Array(cab), n, d);
+      central.push(new Uint8Array([...u32(0x02014b50), ...u16(20), ...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(d.length), ...u32(d.length), ...u16(n.length), ...u16(0), ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(off)]), n);
+      off += cab.length + n.length + d.length;
+    });
+    const tamCentral = central.reduce((s, p) => s + p.length, 0);
+    const fim = new Uint8Array([...u32(0x06054b50), ...u16(0), ...u16(0), ...u16(Object.keys(arquivos).length), ...u16(Object.keys(arquivos).length), ...u32(tamCentral), ...u32(off), ...u16(0)]);
+    return new Blob([...partes, ...central, fim], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+  }
+
+  /* ================== saída: PDF (pdf-lib, carregado só quando precisa) ================== */
+  const URL_PDFLIB = "https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js";
+  let carregando = null;
+  function carregarPdfLib() {
+    if (window.PDFLib) return Promise.resolve();
+    if (!carregando) carregando = new Promise((ok, erro) => {
+      const s = document.createElement("script"); s.src = URL_PDFLIB;
+      s.onload = () => ok(); s.onerror = () => { carregando = null; erro(new Error("Não foi possível carregar o gerador de PDF. Verifique a internet e tente de novo.")); };
+      document.head.appendChild(s);
+    });
+    return carregando;
+  }
+  const hexRgb = (h) => window.PDFLib.rgb(parseInt(h.slice(0, 2), 16) / 255, parseInt(h.slice(2, 4), 16) / 255, parseInt(h.slice(4, 6), 16) / 255);
+  const textoPdf = (v, e) => {
+    if (typeof v === "number") return e.pct ? (v * 100).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + "%" : String(v);
+    // caracteres fora do padrão da fonte viram a letra sem acento
+    return String(v == null ? "" : v).replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, "-").replace(/\s+/g, " ").trim()
+      .replace(/[^\x20-\x7E -ÿ]/g, (ch) => ch.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\x20-\x7E]/g, ""));
+  };
+
+  async function pdfBytes(f) {
+    await carregarPdfLib();
+    const { PDFDocument, StandardFonts } = window.PDFLib;
+    const doc = await PDFDocument.create();
+    const F = {
+      n: await doc.embedFont(StandardFonts.Helvetica), b: await doc.embedFont(StandardFonts.HelveticaBold),
+      i: await doc.embedFont(StandardFonts.HelveticaOblique), bi: await doc.embedFont(StandardFonts.HelveticaBoldOblique),
+    };
+    const [PW, PH] = f.orientacao === "landscape" ? [841.89, 595.28] : [595.28, 841.89];
+    const page = doc.addPage([PW, PH]);
+    // começa na coluna 2 / linha 2 (a 1ª é só margem)
+    const colX = [0, 0], rowY = [0, 0];
+    for (let c = 2; c <= f.maxC + 1; c++) colX[c] = colX[c - 1] + (c - 1 >= 2 ? ((f.larg[c - 1] || 9) * 7 + 5) * 0.75 : 0);
+    for (let r = 2; r <= f.maxR + 1; r++) rowY[r] = rowY[r - 1] + (r - 1 >= 2 ? (f.alt[r - 1] || 15.75) : 0);
+    const W = colX[f.maxC + 1], H = rowY[f.maxR + 1], M = 28;
+    const esc = Math.min((PW - 2 * M) / W, (PH - 2 * M) / H, f.orientacao === "portrait" ? 1.45 : 1.3);
+    const x0 = (PW - W * esc) / 2, y0 = PH - M - (f.orientacao === "portrait" ? 30 : 0);
+    const X = (c) => x0 + colX[c] * esc, Y = (r) => y0 - rowY[r] * esc;
+    const mesclada = {};
+    f.merges.forEach(([r1, c1, r2, c2]) => { for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) mesclada[r + ":" + c] = { r1, c1, r2, c2, dono: r === r1 && c === c1 }; });
+    const cels = Object.entries(f.cel).map(([k, cel]) => { const [r, c] = k.split(":").map(Number); return { r, c, ...cel }; });
+    // 1) fundos
+    cels.forEach(({ r, c, e }) => { if (e.fill) page.drawRectangle({ x: X(c), y: Y(r + 1), width: X(c + 1) - X(c), height: Y(r) - Y(r + 1), color: hexRgb(e.fill) }); });
+    // 2) textos
+    cels.forEach(({ r, c, v, e }) => {
+      const mg = mesclada[r + ":" + c]; if (mg && !mg.dono) return;
+      const txt = textoPdf(v, e); if (!txt) return;
+      const fonte = e.b && e.i ? F.bi : e.b ? F.b : e.i ? F.i : F.n;
+      let tam = (e.sz || 11) * esc * 0.86;
+      const xa = X(c), xb = mg ? X(mg.c2 + 1) : X(c + 1), ya = Y(r), yb = mg ? Y(mg.r2 + 1) : Y(r + 1);
+      const pad = 3 * esc;
+      let w = fonte.widthOfTextAtSize(txt, tam);
+      while (w > xb - xa - 2 * pad && tam > 5) { tam -= 0.3; w = fonte.widthOfTextAtSize(txt, tam); }
+      const x = e.al === "center" ? (xa + xb - w) / 2 : e.al === "right" ? xb - pad - w : xa + pad;
+      const y = (ya + yb) / 2 - tam * 0.35;
+      page.drawText(txt, { x, y, size: tam, font: fonte, color: hexRgb(e.cor || "000000") });
+    });
+    // 3) bordas (finas antes, grossas por cima)
+    const linhas = [];
+    cels.forEach(({ r, c, e }) => {
+      const b = e.bd || {};
+      if (b.t) linhas.push([b.t, X(c), Y(r), X(c + 1), Y(r)]);
+      if (b.b) linhas.push([b.b, X(c), Y(r + 1), X(c + 1), Y(r + 1)]);
+      if (b.l) linhas.push([b.l, X(c), Y(r), X(c), Y(r + 1)]);
+      if (b.r) linhas.push([b.r, X(c + 1), Y(r), X(c + 1), Y(r + 1)]);
+    });
+    linhas.sort((a, b) => (a[0] === "medium") - (b[0] === "medium")).forEach(([tipo, xa, ya, xb, yb]) => {
+      const g = (tipo === "medium" ? 1.4 : 0.5) * Math.max(0.7, esc);
+      const ext = g / 2; // fecha os cantos
+      const hz = ya === yb;
+      page.drawLine({ start: { x: xa - (hz ? ext : 0), y: ya + (hz ? 0 : ext) }, end: { x: xb + (hz ? ext : 0), y: yb - (hz ? 0 : ext) }, thickness: g, color: window.PDFLib.rgb(0, 0, 0) });
+    });
+    const bytes = await doc.save();
+    return new Blob([bytes], { type: "application/pdf" });
+  }
+
+  function baixarBlob(blob, nome) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = nome;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
+
+  /* ================== API ================== */
+  const MESES_CAP = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
+  const mm = (m) => String(m.mes).padStart(2, "0") + "-" + m.ano;
+  async function gerar(tipo, formato, dados) {
+    let f, nome, aba;
+    const m = dados.mes;
+    if (tipo === "locais") { f = folhaLocais(m, dados.locais); nome = `Relatorio - Chamados Indice de Atendimento - ${mm(m)}`; aba = MESES_CAP[m.mes - 1]; }
+    else if (tipo === "sla") { f = folhaSla(m, dados.locais); nome = `Relatorio - Chamados - SLA ${mm(m)}`; aba = MESES_CAP[m.mes - 1]; }
+    else if (tipo === "tipos") { f = folhaTipos(m, dados.locais, dados.tipos); nome = `Relatorio - Chamados - Tipos Servicos - ${mm(m)}`; aba = MESES_CAP[m.mes - 1]; }
+    else if (tipo === "producao") { f = folhaProducao(m.ano, m.mes, dados.equipe, dados.itens); nome = `Produtividade ${dados.equipe} - ${MESES_CAP[m.mes - 1]} - ${m.ano}`; aba = `${MESES_CAP[m.mes - 1]} ${m.ano}`; }
+    else throw new Error("Relatório desconhecido");
+    if (formato === "pdf") baixarBlob(await pdfBytes(f), nome + ".pdf");
+    else baixarBlob(xlsxBytes(f, aba), nome + ".xlsx");
+  }
+
+  window.Relatorios = { gerar, _folhas: { folhaLocais, folhaSla, folhaTipos, folhaProducao }, _xlsxBytes: xlsxBytes, _pdfBytes: pdfBytes };
+})();

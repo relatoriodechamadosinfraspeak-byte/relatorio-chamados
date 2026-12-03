@@ -87,6 +87,16 @@
     a.download = nome; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
 
+  /* relatórios no formato das planilhas mensais (PDF e Excel) */
+  function ligarRelatorios(tipo, obterDados) {
+    document.querySelectorAll("[data-rel]").forEach((b) => (b.onclick = async () => {
+      const txt = b.textContent; b.disabled = true; b.textContent = "Gerando…";
+      try { await Relatorios.gerar(tipo, b.dataset.rel, await obterDados()); }
+      catch (e) { console.error(e); alert("Não foi possível gerar o relatório: " + e.message); }
+      finally { b.disabled = false; b.textContent = txt; }
+    }));
+  }
+
   /* ---------------- dados ---------------- */
   async function carregar() {
     S.meses = (await DB.listarMeses()).map((m) => ({ ...m, tipos: m.tipos || {} }));
@@ -217,7 +227,8 @@
     conteudo.innerHTML = `<div class="cabecalho-pag"><h2>Chamados por Local — ${nomeMes(m.ano, m.mes)}</h2>
         <div class="modos sem-imprimir" style="margin:0"><button class="modo" data-vis="cartoes">▦ Cartões</button><button class="modo" data-vis="tabela">☰ Tabela</button></div>
         <label class="sem-imprimir">Ordenar: <select id="locOrd"><option value="nome">Nome do local (A a Z)</option><option value="abertos">Mais chamados</option><option value="pct_desc">Maior % atendimento</option><option value="pct_asc">Menor % atendimento</option><option value="relatorio">Ordem do relatório</option></select></label>
-        <button class="sem-imprimir" id="csvLocais">⬇ Baixar resumo (Excel/CSV)</button>
+        <button class="sem-imprimir" data-rel="pdf" title="Relatório no formato da planilha mensal">📄 Relatório PDF</button><button class="sem-imprimir" data-rel="xlsx" title="Relatório no formato da planilha mensal">📊 Relatório Excel</button>
+        <button class="sem-imprimir" id="csvLocais">⬇ Baixar resumo (CSV)</button>
         ${temChamados ? `<button class="sem-imprimir primario" id="csvChamAbertos">⬇ Baixar os ${fmt(tot.abertos)} chamados</button>` : ""}</div>
       <div class="loc-geral">
         <div class="loc-geral-tit">GERAL — ${nomeMesUp}/${m.ano}</div>
@@ -286,6 +297,7 @@
         ["Id chamado", "Local", "Edifício", "Tipo de serviço", "Tipo (completo)", "Prioridade", "Situação", "Conta como", "Resolução", "SLA", "Fechado por", "Reportado em", "Fechado em"],
         ch.map((c) => [c.id_chamado || "", c.local, c.edificio, c.servico, c.tipo, c.prioridade || "", c.estado, Parser.situacao(c.estado) === "atendido" ? "Atendido" : "Pendente", c.resolucao, c.sla, c.fechado_por || "", c.data_reporte || "", c.fechado_em || ""]));
     };
+    ligarRelatorios("locais", async () => ({ mes: m, locais: await locaisDe(m.ano, m.mes) }));
     $("#csvLocais").onclick = () => baixarCSV(`chamados_por_local_${m.ano}-${String(m.mes).padStart(2, "0")}.csv`,
       ["Local", "Aberto", "Atendido", "Pendente", "Porcentagem (Atendido ÷ Aberto)"],
       [...ordenar().map((l) => [l.local, l.abertos, l.atendidos, l.pendentes, fmtPct(pctAtend(l), 2)]), ["TOTAL GERAL", tot.abertos, tot.atendidos, tot.pendentes, fmtPct(pctAtend(tot), 2)]]);
@@ -326,7 +338,8 @@
       ["SLA OK", fmt(l.sla_ok), "linha-slaok"], ["SLA NOT", fmt(l.sla_not), "linha-slanot"],
       ["%(Atendida)", `<span class="selo ${p == null ? "neutro" : ok ? "bom" : "ruim"}">${fmtPct(p, 2)}</span>`, "loc-pct"]], p == null ? "" : barraMeta(p, META_SLA)); };
     conteudo.innerHTML = `<div class="cabecalho-pag"><h2>SLA — ${nomeMes(m.ano, m.mes)}</h2>
-        <div class="modos sem-imprimir" style="margin:0"><button class="modo ${S.slaCartoes === false ? "" : "ativa"}" id="slaVerCart">▦ Mostrar cartões</button><button class="modo ${S.slaCartoes === false ? "ativa" : ""}" id="slaOcCart">Ocultar cartões</button></div></div>
+        <div class="modos sem-imprimir" style="margin:0"><button class="modo ${S.slaCartoes === false ? "" : "ativa"}" id="slaVerCart">▦ Mostrar cartões</button><button class="modo ${S.slaCartoes === false ? "ativa" : ""}" id="slaOcCart">Ocultar cartões</button></div>
+        <button class="sem-imprimir" data-rel="pdf" title="Relatório no formato da planilha mensal">📄 Relatório PDF</button><button class="sem-imprimir" data-rel="xlsx" title="Relatório no formato da planilha mensal">📊 Relatório Excel</button></div>
       <div class="loc-geral">
         <div class="loc-geral-tit">SLA GERAL — ${mesUp}/${m.ano}</div>
         <div class="loc-geral-nums cinco">
@@ -354,6 +367,7 @@
           <div class="grafico" style="height:${Math.max(300, ord.length * 26 + 40)}px"><canvas id="gSlaLoc"></canvas></div></div>
         <div class="cartao"><h3>Tabela de SLA</h3><div class="sub">Clique no cabeçalho para ordenar</div><div id="tabSla"></div></div>
       </div>`;
+    ligarRelatorios("sla", async () => ({ mes: m, locais: await locaisDe(m.ano, m.mes) }));
     $("#slaVerCart").onclick = () => { S.slaCartoes = true; $("#slaCartoes").classList.remove("oculto"); $("#slaVerCart").classList.add("ativa"); $("#slaOcCart").classList.remove("ativa"); };
     $("#slaOcCart").onclick = () => { S.slaCartoes = false; $("#slaCartoes").classList.add("oculto"); $("#slaOcCart").classList.add("ativa"); $("#slaVerCart").classList.remove("ativa"); };
     grafico($("#gSlaLoc"), { type: "bar", data: { labels: ord.map((l) => l.local), datasets: [{ label: "% SLA", data: ord.map((l) => +pctSla(l).toFixed(2)), backgroundColor: ord.map((l) => (pctSla(l) >= META_SLA ? COR_ATEND : COR_RUIM)), ...barraOpts }] },
@@ -390,7 +404,8 @@
       return cartaoQuadro(l.local, mesUp, [...ordemFixa.map((t) => [t, fmt((l.tipos || {})[t] || 0)]), ["Total", `<b>${fmt(tt)}</b>`, "loc-pct"]]); };
     conteudo.innerHTML = `<div class="cabecalho-pag"><h2>Tipos de Serviço — ${nomeMes(m.ano, m.mes)}</h2>
         <div class="modos sem-imprimir" style="margin:0"><button class="modo ${S.tipCartoes === false ? "" : "ativa"}" id="tipVerCart">▦ Mostrar cartões</button><button class="modo ${S.tipCartoes === false ? "ativa" : ""}" id="tipOcCart">Ocultar cartões</button></div>
-        <button class="sem-imprimir" id="csvTipos">⬇ Baixar (Excel/CSV)</button></div>
+        <button class="sem-imprimir" data-rel="pdf" title="Relatório no formato da planilha mensal">📄 Relatório PDF</button><button class="sem-imprimir" data-rel="xlsx" title="Relatório no formato da planilha mensal">📊 Relatório Excel</button>
+        <button class="sem-imprimir" id="csvTipos">⬇ Baixar (CSV)</button></div>
       <div class="loc-geral">
         <div class="loc-geral-tit">TIPOS DE SERVIÇO — GERAL — ${mesUp}/${m.ano}</div>
         <div class="tipos-geral">${ordemFixa.map((t) => `<div><span>${esc(t)}</span><b>${fmt(m.tipos[t] || 0)}</b><em>${fmtPct(pct(m.tipos[t] || 0, tot), 1)}</em></div>`).join("")}<div class="tg-total"><span>Total</span><b>${fmt(tot)}</b><em>100%</em></div></div>
@@ -401,6 +416,7 @@
         <div class="cartao"><h3>Participação</h3><div class="sub">% de cada tipo no total</div><div id="tabT"></div></div>
       </div>
       <div class="cartao" style="margin-top:18px"><h3>Tipos de serviço por local</h3><div class="sub">Quanto mais escura a célula, mais chamados</div><div id="matriz"></div></div>`;
+    ligarRelatorios("tipos", async () => ({ mes: m, locais: await locaisDe(m.ano, m.mes), tipos: ordemFixa }));
     $("#tipVerCart").onclick = () => { S.tipCartoes = true; $("#tipCartoes").classList.remove("oculto"); $("#tipVerCart").classList.add("ativa"); $("#tipOcCart").classList.remove("ativa"); };
     $("#tipOcCart").onclick = () => { S.tipCartoes = false; $("#tipCartoes").classList.add("oculto"); $("#tipOcCart").classList.add("ativa"); $("#tipVerCart").classList.remove("ativa"); };
     grafico($("#gT"), { type: "bar", data: { labels: ordT, datasets: [{ label: "Chamados", data: ordT.map((t) => m.tipos[t] || 0), backgroundColor: COR_ATEND, ...barraOpts }] },
@@ -435,7 +451,8 @@
     const colabs = [...new Set(PR.map((p) => p.colaborador))].sort();
     conteudo.innerHTML = `<div class="cabecalho-pag"><h2>Produtividade — ${esc(S.equipeProd)}</h2>
         <div class="modos sem-imprimir" style="margin:0">${eqVis.map((e) => `<button class="modo ${e === S.equipeProd ? "ativa" : ""}" data-eq="${esc(e)}">${e === "Manutencionistas" ? "🔧" : e === "Pintores" ? "🎨" : e === "Jardineiros" ? "🌿" : "👤"} ${esc(e)}</button>`).join("")}</div>
-        <label>Mês: <select id="pMes">${mesesProd.map((c) => `<option value="${c}">${nomeMes(Math.floor(c / 100), c % 100)}</option>`).join("")}</select></label></div>
+        <label>Mês: <select id="pMes">${mesesProd.map((c) => `<option value="${c}">${nomeMes(Math.floor(c / 100), c % 100)}</option>`).join("")}</select></label>
+        <button class="sem-imprimir" data-rel="pdf" title="Relatório no formato da planilha mensal">📄 Relatório PDF</button><button class="sem-imprimir" data-rel="xlsx" title="Relatório no formato da planilha mensal">📊 Relatório Excel</button></div>
       <div class="kpis" id="pKpis"></div>
       <div class="grade g2">
         <div class="cartao"><h3>Chamados por colaborador</h3><div class="sub" id="pSub"></div><div class="grafico medio" id="pBox"><canvas id="gP"></canvas></div></div>
@@ -484,6 +501,7 @@
     tabela($("#tabPM"), { colunas: [{ t: "Colaborador", k: "colaborador" }, ...ult.map((kk) => ({ t: curtoMes(Math.floor(kk / 100), kk % 100), k: kk, num: 1, fmt: (o) => (o[kk] == null ? '<span class="mudo">—</span>' : fmt(o[kk])) })), { t: "Total", k: "total", num: 1, fmt: (o) => `<b>${fmt(o.total)}</b>` }],
       linhas: linhasPM, ordemInicial: ult.length + 1 });
     $("#pMes").onchange = (e) => { k = +e.target.value; desenharMes(); };
+    ligarRelatorios("producao", () => ({ mes: { ano: Math.floor(k / 100), mes: k % 100 }, equipe: S.equipeProd, itens: prodDoMes(Math.floor(k / 100), k % 100).filter((i) => i.quantidade > 0) }));
     $("#pColab").onchange = desenharEvol;
     desenharMes(); desenharEvol();
   }
