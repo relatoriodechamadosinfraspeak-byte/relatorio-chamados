@@ -215,3 +215,15 @@ td.calor { text-align: center; font-variant-numeric: tabular-nums; }
 
 .desc-estado { max-width: 320px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--texto-2); }
 tr.linha-ok td { background: #f4faec; }
+
+/* ---------- escolha dos eliminados na importação ---------- */
+.elim-escolha { background: var(--alerta-fundo); border-radius: 10px; padding: 12px 14px; margin: 10px 0; color: #5a4200; }
+.elim-topo { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+.elim-acoes { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.elim-acoes button { padding: 6px 12px; font-size: .9rem; }
+.elim-grupo { background: #fff; border: 1px solid #f0d9a6; border-radius: 8px; margin: 6px 0; }
+.elim-grupo > summary { padding: 8px 12px; cursor: pointer; display: flex; gap: 8px; align-items: center; list-style: none; }
+.elim-grupo > summary::before { content: "▸"; color: var(--texto-2); }
+.elim-grupo[open] > summary::before { content: "▾"; }
+.elim-grupo .tabela-wrap { margin: 0 10px 10px; }
+.elx-resumo { margin-top: 8px; font-size: .95rem; }

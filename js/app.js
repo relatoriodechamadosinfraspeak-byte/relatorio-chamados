@@ -1167,9 +1167,16 @@
       </div>
       ${r.avisos.map((a) => `<div class="aviso alerta">⚠ ${esc(a)}</div>`).join("")}
       ${estados ? `<div class="aviso info">Situação dos chamados — ${estados}.<br><span class="mudo">ATENDIDO = Fechado · PENDENTE = Em resolução · ABERTO = Atendido + Pendente · Pausado fica fora do ABERTO · "A aguardar aprovação" é eliminado de todos os relatórios.</span></div>` : ""}
-      ${(r.excluidos || []).length ? `<div class="aviso alerta"><b>${fmt(r.excluidos.length)} chamado(s) eliminado(s)</b> pelos filtros (js/regras.js):
-          <ul style="margin:6px 0 4px 18px;padding:0">${Object.entries(r.excluidos.reduce((a, l) => { a[l._motivo] = (a[l._motivo] || 0) + 1; return a; }, {})).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<li>${esc(k)}: <b>${fmt(v)}</b></li>`).join("")}</ul>
-          <a href="#" id="csvExcl">⬇ Baixar a lista dos eliminados (Excel/CSV)</a></div>` : ""}
+      ${(r.excluidos || []).length ? `<div class="elim-escolha">
+          <div class="elim-topo"><div><b>${fmt(r.excluidos.length)} chamado(s) seriam eliminados</b> pelos filtros (js/regras.js). <b>Marcado = remover</b> · desmarque o que você quer <b>manter</b> no relatório.</div>
+            <div class="elim-acoes"><button type="button" id="elxTodos">Remover todos</button><button type="button" id="elxNenhum">Manter todos</button><a href="#" id="csvExcl">⬇ Baixar lista (Excel/CSV)</a></div></div>
+          ${Object.entries(r.excluidos.reduce((a, l, i) => { (a[l._motivo] = a[l._motivo] || []).push(i); return a; }, {})).sort((a, b) => b[1].length - a[1].length).map(([mot, idxs], g) => `
+            <details class="elim-grupo"><summary><input type="checkbox" class="elx-mot" data-g="${g}" checked /> <span>${esc(mot)}</span> <b>${fmt(idxs.length)}</b> <span class="mudo elx-cont" data-g="${g}"></span></summary>
+              <div class="tabela-wrap" style="max-height:300px"><table><thead><tr><th style="width:36px">Remover</th><th>Id</th><th>Local</th><th>Tipo de serviço</th><th>Situação</th><th>SLA</th><th>Fechado por</th><th>Descrição do estado</th></tr></thead><tbody>
+              ${idxs.map((i) => { const l = r.excluidos[i]; return `<tr><td><input type="checkbox" class="elx" data-i="${i}" data-g="${g}" ${r._manter && r._manter.has(i) ? "" : "checked"} /></td><td>${esc(l.id || "—")}</td><td>${esc(l.local || Parser.localDoEdificio(l.edificio))}</td><td>${esc(l._servico || l.servico || "")}</td><td>${esc(l.estado)}</td><td>${esc(l.sla || "")}</td><td>${esc(l.fechado_por || "")}</td><td class="desc-estado" title="${esc(l.descricao || "")}">${esc(l.descricao || "")}</td></tr>`; }).join("")}
+              </tbody></table></div></details>`).join("")}
+          <div id="elxResumo" class="elx-resumo"></div>
+        </div>` : ""}
       ${r.meses.length ? `<div class="tabela-wrap" style="max-height:none"><table><thead><tr><th></th><th>Mês</th><th>Origem</th><th class="num">Abertos</th><th class="num">Atendidos</th><th class="num">Pendentes</th><th class="num">% SLA</th><th>Situação</th></tr></thead><tbody>
       ${r.meses.map((m, i) => {
         const ex = existe(m.ano, m.mes), atual = m.origem === "dados";
@@ -1199,6 +1206,30 @@
       if (r.tipo === "relatorio") { r.ano = ano; r.meses.forEach((m) => (m.ano = ano)); return mostrarPrevia(r, arquivos, reanalisar); }
       mostrarPrevia(await reanalisar(ano, mes), arquivos, reanalisar);
     };
+    if ((r.excluidos || []).length) {
+      r._manter = r._manter || new Set();
+      const atualizarElx = () => {
+        document.querySelectorAll(".elx-mot").forEach((mc) => {
+          const cbs = [...document.querySelectorAll(`.elx[data-g="${mc.dataset.g}"]`)];
+          const rem = cbs.filter((c) => c.checked).length;
+          mc.checked = rem === cbs.length; mc.indeterminate = rem > 0 && rem < cbs.length;
+          document.querySelector(`.elx-cont[data-g="${mc.dataset.g}"]`).textContent = rem === cbs.length ? "" : `(${cbs.length - rem} mantido${cbs.length - rem > 1 ? "s" : ""})`;
+        });
+        const n = r._manter.size, dados = r.meses.find((m) => m.origem === "dados");
+        if (!n || !dados) { $("#elxResumo").innerHTML = `Serão removidos <b>${fmt(r.excluidos.length)}</b> chamados.`; return; }
+        const extra = [...r._manter].map((i) => Parser.chamadoDeEliminado(Parser.eliminadoParaGravar(r.excluidos[i])));
+        const t = Parser.calcular([...dados.chamados, ...extra]).totais;
+        $("#elxResumo").innerHTML = `Serão removidos <b>${fmt(r.excluidos.length - n)}</b> e <b>mantidos ${fmt(n)}</b> chamados. Com os mantidos, ${nomeMes(dados.ano, dados.mes)} fica: abertos <b>${fmt(t.abertos)}</b> · atendidos <b>${fmt(t.atendidos)}</b> · pendentes <b>${fmt(t.pendentes)}</b> · % atendimento <b>${fmtPct(pctAtend(t), 2)}</b> · % SLA <b>${fmtPct(pctSla(t), 2)}</b>.`;
+      };
+      document.querySelectorAll(".elx").forEach((c) => (c.onchange = () => { c.checked ? r._manter.delete(+c.dataset.i) : r._manter.add(+c.dataset.i); atualizarElx(); }));
+      document.querySelectorAll(".elx-mot").forEach((mc) => {
+        mc.onclick = (ev) => ev.stopPropagation();
+        mc.onchange = () => { document.querySelectorAll(`.elx[data-g="${mc.dataset.g}"]`).forEach((c) => { c.checked = mc.checked; mc.checked ? r._manter.delete(+c.dataset.i) : r._manter.add(+c.dataset.i); }); atualizarElx(); };
+      });
+      $("#elxTodos").onclick = () => { r._manter.clear(); document.querySelectorAll(".elx").forEach((c) => (c.checked = true)); atualizarElx(); };
+      $("#elxNenhum").onclick = () => { document.querySelectorAll(".elx").forEach((c) => { c.checked = false; r._manter.add(+c.dataset.i); }); atualizarElx(); };
+      atualizarElx();
+    }
     if ($("#csvExcl")) $("#csvExcl").onclick = (e) => { e.preventDefault(); baixarCSV(`chamados_eliminados_${r.ano}-${String(r.mes || "").padStart(2, "0")}.csv`, ["Id chamado", "Motivo", "Tipo", "Edifício", "Estado", "Fechado por", "Descrição do estado"], r.excluidos.map((l) => [l.id || "", l._motivo, l.tipo, l.edificio, l.estado, l.fechado_por || "", l.descricao || ""])); };
     $("#pvAno").onchange = refazer;
     if ($("#pvMes")) $("#pvMes").onchange = refazer;
@@ -1222,8 +1253,24 @@
         try { const c = await DB.guardarArquivo(f); if (c) caminhos.push(c); } catch (e) { console.warn("Arquivo original não guardado:", e); }
         passo("Arquivo recebido…");
       }
-      let reaplicados = 0, reincluidos = 0;
+      let reaplicados = 0, reincluidos = 0, mantidos = 0;
       for (const m of selM) {
+        // chamados que você desmarcou na conferência: ficam no relatório (registrados como inclusão)
+        if (m.origem === "dados" && m.chamados && r._manter && r._manter.size) {
+          const por = S.usuario ? usuarioCurto(S.usuario.email) : "";
+          for (const i of r._manter) {
+            const e = Parser.eliminadoParaGravar(r.excluidos[i]);
+            if (e.id_chamado && m.chamados.some((c) => String(c.id_chamado) === String(e.id_chamado))) continue;
+            m.chamados.push({ ...Parser.chamadoDeEliminado(e), linha: m.chamados.length + 1 });
+            mantidos++;
+            if (e.id_chamado && S.adm) await DB.salvarInclusao({ ano: m.ano, mes: m.mes, id_chamado: String(e.id_chamado), motivo: "Mantido na importação (desmarcado da eliminação)", escopo: ESCOPOS.map(([k]) => k).join(","), incluido_por: por }).catch((err) => console.warn(err));
+            if (Parser.situacao(e.estado) === "atendido" && e.fechado_por) {
+              const p = selP.find((x) => x.ano === m.ano && x.mes === m.mes);
+              if (p) { const nome = Parser.nomeColaborador(e.fechado_por); const it = p.itens.find((x) => x.colaborador === nome); if (it) it.quantidade++; else p.itens.push({ colaborador: nome, quantidade: 1, obs: "", ordem: p.itens.length }); }
+            }
+          }
+          if (mantidos) { const calc = Parser.calcular(m.chamados); m.totais = calc.totais; m.grupos = calc.grupos; }
+        }
         if (m.origem === "dados" && m.chamados && S.adm) {
           const elim = (r.excluidos || []).map(Parser.eliminadoParaGravar);
           const incl = await DB.listarInclusoes(m.ano, m.mes).catch(() => []);
@@ -1264,7 +1311,7 @@
       await carregar();
       if (atual) { S.sel = S.meses.find((x) => x.ano === atual.ano && x.mes === atual.mes) || S.sel; if (S.sel) $("#selMes").value = `${S.sel.ano}-${S.sel.mes}`; }
       await trocarAba("importar");
-      $("#previa").innerHTML = (window.__avisoColunas ? `<div class="aviso alerta">⚠ O banco ainda não tem as colunas: ${esc(window.__avisoColunas.join(", "))}. Os dados foram gravados sem elas. Rode o <b>sql/prazos.sql</b> no Supabase e importe a planilha de novo para ver datas e tempos.</div>` : "") + `<div class="aviso ok">✔ Gravado: ${esc(resumo)}.${reaplicados ? ` Ajustes de SLA reaplicados: ${fmt(reaplicados)}.` : ""}${reincluidos ? ` Chamados incluídos manualmente reaplicados: ${fmt(reincluidos)}.` : ""} <a href="#" id="verPainel">Ver o painel</a></div>`;
+      $("#previa").innerHTML = (window.__avisoColunas ? `<div class="aviso alerta">⚠ O banco ainda não tem as colunas: ${esc(window.__avisoColunas.join(", "))}. Os dados foram gravados sem elas. Rode o <b>sql/prazos.sql</b> no Supabase e importe a planilha de novo para ver datas e tempos.</div>` : "") + `<div class="aviso ok">✔ Gravado: ${esc(resumo)}.${reaplicados ? ` Ajustes de SLA reaplicados: ${fmt(reaplicados)}.` : ""}${reincluidos ? ` Chamados incluídos manualmente reaplicados: ${fmt(reincluidos)}.` : ""}${mantidos ? ` Chamados mantidos (não removidos): ${fmt(mantidos)}.` : ""} <a href="#" id="verPainel">Ver o painel</a></div>`;
       $("#verPainel").onclick = (e) => { e.preventDefault(); trocarAba(selM.length ? "painel" : "producao"); };
     } catch (e) {
       console.error(e);
