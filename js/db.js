@@ -28,6 +28,27 @@
       for (let i = 0; i < linhas.length; i += 500) ok(await sb.from(tabela).insert(linhas.slice(i, i + 500)));
     }
 
+    // grava a lista de chamados; se o banco ainda não tiver alguma coluna nova
+    // (SQL de atualização não rodado), grava sem ela em vez de dar erro
+    const OPCIONAIS = ["data_reporte", "fechado_em", "tempo_iniciar", "tempo_fechar", "fechado_por", "escopo", "id_chamado", "prioridade"];
+    let semColunas = new Set();
+    async function gravarChamados(linhas) {
+      for (;;) {
+        const ls = semColunas.size ? linhas.map((l) => { const x = { ...l }; semColunas.forEach((k) => delete x[k]); return x; }) : linhas;
+        try { await emLotes("rel_chamados", ls); return; }
+        catch (e) {
+          const col = (String(e.message).match(/'([a-z_]+)' column/) || [])[1];
+          if (col && OPCIONAIS.includes(col) && !semColunas.has(col)) {
+            semColunas.add(col);
+            console.warn(`Coluna "${col}" não existe em rel_chamados — rode o SQL de atualização (sql/prazos.sql). Gravando sem ela.`);
+            window.__avisoColunas = [...semColunas];
+            continue;
+          }
+          throw e;
+        }
+      }
+    }
+
     return {
       modo: "online",
       async sessao() { const { data } = await sb.auth.getSession(); return data.session ? data.session.user : null; },
@@ -56,7 +77,7 @@
           sla_ok: g.sla_ok, sla_not: g.sla_not, sem_sla: g.sem_sla, tipos: g.tipos || {},
         })));
         if (m.chamados && m.chamados.length) {
-          await emLotes("rel_chamados", m.chamados.map((c) => ({
+          await gravarChamados(m.chamados.map((c) => ({
             ano: m.ano, mes: m.mes, linha: c.linha, id_chamado: c.id_chamado || null, prioridade: c.prioridade || null, escopo: c.escopo || null, data_reporte: c.data_reporte || null, fechado_em: c.fechado_em || null, tempo_iniciar: c.tempo_iniciar ?? null, tempo_fechar: c.tempo_fechar ?? null, fechado_por: c.fechado_por || null, tipo: c.tipo, servico: c.servico, edificio: c.edificio,
             local: c.local, estado: c.estado, resolucao: c.resolucao, sla: c.sla,
           })));

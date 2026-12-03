@@ -1225,7 +1225,7 @@
       await carregar();
       if (atual) { S.sel = S.meses.find((x) => x.ano === atual.ano && x.mes === atual.mes) || S.sel; if (S.sel) $("#selMes").value = `${S.sel.ano}-${S.sel.mes}`; }
       await trocarAba("importar");
-      $("#previa").innerHTML = `<div class="aviso ok">✔ Gravado: ${esc(resumo)}.${reaplicados ? ` Ajustes de SLA reaplicados: ${fmt(reaplicados)}.` : ""}${reincluidos ? ` Chamados incluídos manualmente reaplicados: ${fmt(reincluidos)}.` : ""} <a href="#" id="verPainel">Ver o painel</a></div>`;
+      $("#previa").innerHTML = (window.__avisoColunas ? `<div class="aviso alerta">⚠ O banco ainda não tem as colunas: ${esc(window.__avisoColunas.join(", "))}. Os dados foram gravados sem elas. Rode o <b>sql/prazos.sql</b> no Supabase e importe a planilha de novo para ver datas e tempos.</div>` : "") + `<div class="aviso ok">✔ Gravado: ${esc(resumo)}.${reaplicados ? ` Ajustes de SLA reaplicados: ${fmt(reaplicados)}.` : ""}${reincluidos ? ` Chamados incluídos manualmente reaplicados: ${fmt(reincluidos)}.` : ""} <a href="#" id="verPainel">Ver o painel</a></div>`;
       $("#verPainel").onclick = (e) => { e.preventDefault(); trocarAba(selM.length ? "painel" : "producao"); };
     } catch (e) {
       console.error(e);
