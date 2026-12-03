@@ -454,7 +454,8 @@
       const idx = (...ns) => { for (const n of ns) { const i = row.indexOf(norm(n)); if (i >= 0) return i; } return -1; };
       let iS = idx("SLA");
       if (iS < 0 && iT > 0 && /SLA/.test(row[iT - 1] || "")) iS = iT - 1; // aba DADOS SLA NOT: coluna A sem título próprio
-      return { linha: r, tipo: iT, edificio: iE, estado: idx("ESTADO"), resolucao: idx("RESOLUCAO"), sla: iS, fechado: idx("FECHADO POR"), descricao: idx("DESCRICAO DO ESTADO"), prioridade: idx("PRIORIDADE"), area: idx("AREA"), data: idx("DATA DE REPORTE"), id: idx("ID CHAMADO") };
+      return { linha: r, tipo: iT, edificio: iE, estado: idx("ESTADO"), resolucao: idx("RESOLUCAO"), sla: iS, fechado: idx("FECHADO POR"), descricao: idx("DESCRICAO DO ESTADO"), prioridade: idx("PRIORIDADE"), area: idx("AREA"),
+        fechadoEm: idx("FECHADO EM"), tIniciar: idx("TEMPO PARA INICIAR (SEGUNDOS)"), tFechar: idx("TEMPO PARA FECHAR (SEGUNDOS)"), data: idx("DATA DE REPORTE"), id: idx("ID CHAMADO") };
     }
     return null;
   }
@@ -467,6 +468,16 @@
     m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/); if (m) return { ano: +m[3], mes: +m[2] };
     return null;
   }
+
+  function dataHora(v) {
+    if (v == null || v === "") return null;
+    if (typeof v === "number") { const d = new Date(Math.round((v - 25569) * 86400000)); return d.toISOString().slice(0, 16).replace("T", " "); }
+    const s = String(v).trim();
+    let m = s.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})/); if (m) return `${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}`;
+    m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2}))?/); if (m) return `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")} ${(m[4] || "00").padStart(2, "0")}:${m[5] || "00"}`;
+    return s.slice(0, 16);
+  }
+  function segundos(v) { const n = parseFloat(String(v == null ? "" : v).replace(",", ".")); return isNaN(n) ? null : Math.round(n); }
 
   function lerLinhas(grid) {
     const h = mapearCabecalho(grid);
@@ -488,6 +499,10 @@
         id: g(row, h.id),
         prioridade: String(g(row, h.prioridade) || "").trim(),
         area: h.area >= 0 ? String(g(row, h.area) || "").trim() : null,
+        data_reporte: dataHora(g(row, h.data)),
+        fechado_em: dataHora(g(row, h.fechadoEm)),
+        tempo_iniciar: segundos(g(row, h.tIniciar)),
+        tempo_fechar: segundos(g(row, h.tFechar)),
         data: lerData(g(row, h.data)),
       });
     }
@@ -567,6 +582,7 @@
     if (linhas.length && !linhas.some((l) => l.fechado_por || l.descricao)) avisos.push("Esta planilha não tem as colunas \"Fechado por\" e \"Descrição do estado\": só o filtro por Tipo foi aplicado. Para aplicar todos os filtros, envie a planilha original (Chamados Geral).");
     const chamados = mantidas.map((l, i) => ({
       linha: i + 1, id_chamado: vazio(l.id) ? "" : String(l.id).trim(), prioridade: l.prioridade || "", tipo: l.tipo, servico: l._servico,
+      data_reporte: l.data_reporte || null, fechado_em: l.fechado_em || null, tempo_iniciar: l.tempo_iniciar, tempo_fechar: l.tempo_fechar, fechado_por: l.fechado_por || "",
       edificio: l.edificio, local: localDoEdificio(l.edificio),
       estado: l.estado, resolucao: l.resolucao, sla: l.sla || "",
     }));

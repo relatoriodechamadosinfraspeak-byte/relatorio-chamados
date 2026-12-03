@@ -213,10 +213,10 @@
     const temChamados = m.origem === "dados";
     const tot = locais.reduce((t, l) => { ["abertos", "atendidos", "pendentes"].forEach((k) => (t[k] += l[k] || 0)); return t; }, { abertos: 0, atendidos: 0, pendentes: 0 });
     const nomeMesUp = MESES[m.mes - 1].toUpperCase();
-    let modo = S.modoLocais || "cartoes", ordem = S.ordemLocais || "abertos";
+    let modo = S.modoLocais || "cartoes", ordem = S.ordemLocais || "nome";
     conteudo.innerHTML = `<div class="cabecalho-pag"><h2>Chamados por Local — ${nomeMes(m.ano, m.mes)}</h2>
         <div class="modos sem-imprimir" style="margin:0"><button class="modo" data-vis="cartoes">▦ Cartões</button><button class="modo" data-vis="tabela">☰ Tabela</button></div>
-        <label class="sem-imprimir">Ordenar: <select id="locOrd"><option value="abertos">Mais chamados</option><option value="pct_desc">Maior % atendimento</option><option value="pct_asc">Menor % atendimento</option><option value="nome">Nome do local</option><option value="relatorio">Ordem do relatório</option></select></label>
+        <label class="sem-imprimir">Ordenar: <select id="locOrd"><option value="nome">Nome do local (A a Z)</option><option value="abertos">Mais chamados</option><option value="pct_desc">Maior % atendimento</option><option value="pct_asc">Menor % atendimento</option><option value="relatorio">Ordem do relatório</option></select></label>
         <button class="sem-imprimir" id="csvLocais">⬇ Baixar (Excel/CSV)</button></div>
       <div class="loc-geral">
         <div class="loc-geral-tit">GERAL — ${nomeMesUp}/${m.ano}</div>
@@ -821,6 +821,15 @@
     }));
   }
 
+  const fmtDur = (s) => {
+    if (s == null) return '<span class="mudo">—</span>';
+    const h = s / 3600;
+    if (h < 1) return `${Math.round(s / 60)} min`;
+    if (h < 48) return `${h.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} h`;
+    const d = Math.floor(h / 24); return `${d} d ${Math.round(h - d * 24)} h`;
+  };
+  const fmtDataHora = (v) => { if (!v) return '<span class="mudo">—</span>'; const m = String(v).match(/^(\d{4})-(\d{2})-(\d{2})(?: (\d{2}:\d{2}))?/); return m ? `${m[3]}/${m[2]} ${m[4] || ""}` : esc(v); };
+
   async function rAjustes() {
     if (!S.adm) { conteudo.innerHTML = '<div class="aviso erro">Área exclusiva do ADM.</div>'; return; }
     const m = S.sel;
@@ -834,6 +843,14 @@
     const chamados = (await DB.obterChamados(m.ano, m.mes)).map((c) => ({ ...c }));
     const real = slaReal(chamados, ajustes);
     const semSla = chamados.filter((c) => c.sla === "Sem SLA");
+    const PRAZOS = C.PRAZOS_SLA || {};
+    const temPrazos = Object.keys(PRAZOS).length > 0;
+    const peloPrazo = (c) => {
+      const pr = Object.entries(PRAZOS).find(([k]) => Parser.norm(k) === Parser.norm(c.prioridade));
+      const t = C.PRAZO_BASE === "iniciar" ? c.tempo_iniciar : c.tempo_fechar;
+      if (!pr || t == null) return { k: "sem" };
+      return { k: t / 3600 <= pr[1] ? "dentro" : "fora", prazo: pr[1] };
+    };
     const semId = semSla.filter((c) => !c.id_chamado).length;
     const uniq = (k) => [...new Set(semSla.map((c) => c[k]).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
     const opt = (l) => l.map((v) => `<option>${esc(v)}</option>`).join("");
@@ -846,16 +863,20 @@
         <div class="kpi"><div class="rot">"Sem SLA" restantes</div><div class="val">${fmt(semSla.length)}</div></div>
       </div>
       <div class="cartao">
-        <h3>Chamados "Sem SLA"</h3><div class="sub">Marque os chamados, escolha a nova situação e escreva o motivo. Quem não é ADM vê apenas o resultado final, sem os motivos.</div>
+        <h3>Chamados "Sem SLA"</h3><div class="sub">Confira as datas e os tempos de cada chamado, marque os que foram atendidos dentro (ou fora) do prazo, escolha a nova situação e escreva o motivo. Quem não é ADM vê apenas o resultado final, sem os motivos.</div>
+        ${temPrazos ? `<div class="aviso info">Sugestão "Pelo prazo" calculada com os prazos do js/config.js (${Object.entries(PRAZOS).map(([k, v]) => `${esc(k)} ${v} h`).join(" · ")}), pelo tempo até <b>${C.PRAZO_BASE === "iniciar" ? "iniciar" : "fechar"}</b>. É só uma ajuda: a decisão é sua, chamado a chamado.</div>`
+          : `<div class="mudo" style="font-size:.88rem;margin-bottom:8px">Dica: preencha <b>PRAZOS_SLA</b> no js/config.js (horas por prioridade) para o sistema sugerir, em cada chamado, se ficou dentro ou fora do prazo.</div>`}
         ${semId ? `<div class="aviso alerta">${fmt(semId)} chamado(s) sem "Id chamado" não podem ser ajustados — importe a planilha geral (Chamados Geral) para ter o Id.</div>` : ""}
         <div class="filtros">
           <input type="search" id="ajBusca" placeholder="Buscar Id, edifício ou tipo…" style="min-width:240px" />
           <select id="ajLocal"><option value="">Todos os locais</option>${opt(uniq("local"))}</select>
           <select id="ajEstado"><option value="">Todas as situações</option>${opt(uniq("estado"))}</select>
           <select id="ajPrio"><option value="">Todas as prioridades</option>${opt(uniq("prioridade"))}</select>
+          ${temPrazos ? `<select id="ajPrazo"><option value="">Pelo prazo: todos</option><option value="dentro">Dentro do prazo</option><option value="fora">Fora do prazo</option><option value="sem">Sem dados de tempo</option></select>` : ""}
+          <select id="ajOrd"><option value="tempo">Ordenar: menor tempo p/ fechar</option><option value="tempo_desc">Ordenar: maior tempo p/ fechar</option><option value="id">Ordenar: número do chamado</option><option value="local">Ordenar: local</option></select>
           <span class="mudo" id="ajConta"></span>
         </div>
-        <div class="tabela-wrap" style="max-height:420px"><table><thead><tr><th style="width:40px"><input type="checkbox" id="ajTodos" title="Marcar todos os listados" /></th><th>Id</th><th>Local</th><th>Edifício</th><th>Tipo de serviço</th><th>Prioridade</th><th>Situação</th></tr></thead><tbody id="ajLista"></tbody></table></div>
+        <div class="tabela-wrap" style="max-height:420px"><table><thead><tr><th style="width:40px"><input type="checkbox" id="ajTodos" title="Marcar todos os listados" /></th><th>Id</th><th>Local</th><th>Tipo de serviço</th><th>Prioridade</th><th>Situação</th><th>Reportado em</th><th>Fechado em</th><th class="num">Tempo p/ iniciar</th><th class="num">Tempo p/ fechar</th>${temPrazos ? "<th>Pelo prazo</th>" : ""}</tr></thead><tbody id="ajLista"></tbody></table></div>
         <div class="acao-ajuste">
           <div><b>Marcados:</b> <span id="ajSel">0</span></div>
           <label>Nova situação: <select id="ajNovo"><option value="Cumprido">SLA Cumprido</option><option value="Não cumprido">Não cumprido</option></select></label>
@@ -870,16 +891,24 @@
     const marcados = new Set();
     const desenhar = () => {
       const b = Parser.norm($("#ajBusca").value), l = $("#ajLocal").value, e = $("#ajEstado").value, p = $("#ajPrio").value;
-      const lista = semSla.filter((c) => (!l || c.local === l) && (!e || c.estado === e) && (!p || c.prioridade === p) && (!b || Parser.norm(`${c.id_chamado} ${c.edificio} ${c.tipo}`).includes(b)));
+      const pz = $("#ajPrazo") ? $("#ajPrazo").value : "", ord = $("#ajOrd").value;
+      const lista = semSla.filter((c) => (!l || c.local === l) && (!e || c.estado === e) && (!p || c.prioridade === p) && (!pz || peloPrazo(c).k === pz) && (!b || Parser.norm(`${c.id_chamado} ${c.edificio} ${c.tipo}`).includes(b)));
+      const tf = (c) => (c.tempo_fechar == null ? Infinity : c.tempo_fechar);
+      if (ord === "tempo") lista.sort((x, y) => tf(x) - tf(y));
+      else if (ord === "tempo_desc") lista.sort((x, y) => (y.tempo_fechar ?? -1) - (x.tempo_fechar ?? -1));
+      else if (ord === "local") lista.sort((x, y) => x.local.localeCompare(y.local, "pt-BR"));
+      else lista.sort((x, y) => String(x.id_chamado).localeCompare(String(y.id_chamado)));
       $("#ajConta").textContent = `${fmt(lista.length)} listados`;
       $("#ajLista").innerHTML = lista.map((c) => `<tr><td><input type="checkbox" data-aj="${esc(c.id_chamado)}" ${c.id_chamado ? "" : "disabled"} ${marcados.has(c.id_chamado) ? "checked" : ""} /></td>
-        <td>${esc(c.id_chamado || "—")}</td><td>${esc(c.local)}</td><td>${esc(c.edificio)}</td><td>${esc(c.servico)}</td><td>${esc(c.prioridade || "")}</td><td>${esc(c.estado)}</td></tr>`).join("") || '<tr><td colspan="7" class="mudo" style="text-align:center;padding:20px">Nenhum chamado "Sem SLA".</td></tr>';
+        <td>${esc(c.id_chamado || "—")}</td><td title="${esc(c.edificio)}">${esc(c.local)}</td><td>${esc(c.servico)}</td><td>${esc(c.prioridade || "")}</td><td>${esc(c.estado)}</td>
+        <td>${fmtDataHora(c.data_reporte)}</td><td>${fmtDataHora(c.fechado_em)}</td><td class="num">${fmtDur(c.tempo_iniciar)}</td><td class="num">${fmtDur(c.tempo_fechar)}</td>
+        ${temPrazos ? `<td>${(() => { const r = peloPrazo(c); return r.k === "dentro" ? `<span class="selo bom">dentro (${r.prazo} h)</span>` : r.k === "fora" ? `<span class="selo ruim">fora (${r.prazo} h)</span>` : '<span class="selo neutro">—</span>'; })()}</td>` : ""}</tr>`).join("") || `<tr><td colspan="${temPrazos ? 11 : 10}" class="mudo" style="text-align:center;padding:20px">Nenhum chamado "Sem SLA" com esses filtros.</td></tr>`;
       $("#ajLista").querySelectorAll("[data-aj]").forEach((cb) => cb.addEventListener("change", () => { cb.checked ? marcados.add(cb.dataset.aj) : marcados.delete(cb.dataset.aj); $("#ajSel").textContent = marcados.size; }));
       const comId = lista.filter((c) => c.id_chamado);
       $("#ajTodos").checked = comId.length > 0 && comId.every((c) => marcados.has(c.id_chamado));
       $("#ajTodos").onchange = (ev) => { lista.forEach((c) => c.id_chamado && (ev.target.checked ? marcados.add(c.id_chamado) : marcados.delete(c.id_chamado))); desenhar(); $("#ajSel").textContent = marcados.size; };
     };
-    ["ajBusca", "ajLocal", "ajEstado", "ajPrio"].forEach((id) => $("#" + id).addEventListener("input", desenhar));
+    ["ajBusca", "ajLocal", "ajEstado", "ajPrio", "ajPrazo", "ajOrd"].forEach((id) => $("#" + id) && $("#" + id).addEventListener("input", desenhar));
     desenhar();
 
     $("#ajAplicar").onclick = async () => {

@@ -20,6 +20,13 @@ window.CONFIG = {
   // ADM: pode importar planilhas, excluir meses e ajustar o SLA (usuário antes do @)
   ADMS: ["marcelo.melo"],
 
+  // PRAZOS DE SLA (em horas) por prioridade — usados só para AJUDAR a revisar
+  // os chamados "Sem SLA" (a decisão continua sendo do ADM, chamado a chamado).
+  // Deixe vazio {} se não quiser a sugestão. BASE: "fechar" (tempo até fechar)
+  // ou "iniciar" (tempo até iniciar o atendimento).
+  PRAZOS_SLA: {},            // ex.: { Urgente: 4, Alta: 24, Normal: 72, Baixa: 120 }
+  PRAZO_BASE: "fechar",
+
   NOME_SISTEMA: "Relatório de Chamados",
   SUBTITULO: "Manutenção · Infraestrutura de Transportes",
 

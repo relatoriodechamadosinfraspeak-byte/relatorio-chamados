@@ -57,7 +57,7 @@
         })));
         if (m.chamados && m.chamados.length) {
           await emLotes("rel_chamados", m.chamados.map((c) => ({
-            ano: m.ano, mes: m.mes, linha: c.linha, id_chamado: c.id_chamado || null, prioridade: c.prioridade || null, escopo: c.escopo || null, tipo: c.tipo, servico: c.servico, edificio: c.edificio,
+            ano: m.ano, mes: m.mes, linha: c.linha, id_chamado: c.id_chamado || null, prioridade: c.prioridade || null, escopo: c.escopo || null, data_reporte: c.data_reporte || null, fechado_em: c.fechado_em || null, tempo_iniciar: c.tempo_iniciar ?? null, tempo_fechar: c.tempo_fechar ?? null, fechado_por: c.fechado_por || null, tipo: c.tipo, servico: c.servico, edificio: c.edificio,
             local: c.local, estado: c.estado, resolucao: c.resolucao, sla: c.sla,
           })));
         }
