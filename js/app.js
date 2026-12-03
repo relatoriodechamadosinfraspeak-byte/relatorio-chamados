@@ -401,7 +401,9 @@
         <div class="kpi"><div class="rot">Colaboradores</div><div class="val">${ativos.length}</div></div>
         <div class="kpi"><div class="rot">Média por colaborador</div><div class="val">${fmt(ativos.length ? Math.round(tot / ativos.length) : 0)}</div></div>
         <div class="kpi"><div class="rot">Maior produção</div><div class="val" style="font-size:1.2rem">${esc(itens[0] ? itens[0].colaborador : "—")}</div><div class="var">${itens[0] ? fmt(itens[0].quantidade) + " chamados" : ""}</div></div>`;
-      $("#pSub").textContent = nomeMes(a, m);
+      const mr = S.meses.find((x) => x.ano === a && x.mes === m);
+      $("#pSub").innerHTML = esc(nomeMes(a, m)) + (mr && mr.origem === "dados" && mr.atendidos != null
+        ? ` · <span class="mudo">Atendidos no relatório: <b>${fmt(mr.atendidos)}</b> · contados aqui: <b>${fmt(tot)}</b>${mr.atendidos - tot > 0 ? ` · fora da produtividade (nomes da lista de exclusão: ${esc((C.EXCLUIR_PRODUTIVIDADE || []).join(", "))}): <b>${fmt(mr.atendidos - tot)}</b>` : ""}</span>` : "");
       $("#pBox").style.height = Math.max(300, itens.length * 30 + 40) + "px";
       if (gP) gP.destroy();
       gP = grafico($("#gP"), { type: "bar", data: { labels: itens.map((i) => i.colaborador), datasets: [{ label: "Chamados", data: itens.map((i) => i.quantidade), backgroundColor: COR_ATEND, ...barraOpts }] },
@@ -700,6 +702,10 @@
   }
   async function regravarMes(m, chamados) {
     const calc = Parser.calcular(chamados);
+    if (chamados.some((c) => c.fechado_por)) {
+      const p = Parser.producaoDeChamados(chamados, m.ano, m.mes);
+      await DB.salvarProducao({ ano: m.ano, mes: m.mes, itens: p.itens });
+    }
     await DB.salvarMes({ ano: m.ano, mes: m.mes, origem: "dados", totais: calc.totais, grupos: calc.grupos, chamados },
       { arquivo: m.arquivo, usuario: S.usuario ? usuarioCurto(S.usuario.email) : "" });
     const sel = { ano: m.ano, mes: m.mes };
@@ -835,7 +841,7 @@
         for (const e of ok) {
           await DB.salvarInclusao({ ano: m.ano, mes: m.mes, id_chamado: String(e.id_chamado), motivo, escopo: escStr, incluido_por: por });
           chamados.push({ ...Parser.chamadoDeEliminado(e), escopo: escopoTodos(escStr) ? null : escStr, linha: chamados.length + 1 });
-          if (escopo.includes("producao")) await ajustarProducao(m.ano, m.mes, e, +1);
+          
         }
         await regravarMes(m, chamados);
         await trocarAba("ajustes");
@@ -866,7 +872,7 @@
       try {
         await DB.excluirInclusao(m.ano, m.mes, id);
         const e = elim.find((x) => String(x.id_chamado) === id);
-        if (inc && String(inc.escopo || "").includes("producao")) await ajustarProducao(m.ano, m.mes, e, -1);
+        
         const restantes = chamados.filter((c) => String(c.id_chamado) !== id).map((c, k) => ({ ...c, linha: k + 1 }));
         await regravarMes(m, restantes);
         trocarAba("ajustes");
@@ -1324,6 +1330,10 @@
             const n = aplicarAjustes(m.chamados, aj);
             if (n) { const calc = Parser.calcular(m.chamados); m.totais = calc.totais; m.grupos = calc.grupos; reaplicados += n; }
           }
+        }
+        if (m.origem === "dados" && m.chamados && m.chamados.some((c) => c.fechado_por)) {
+          const p = selP.find((x) => x.ano === m.ano && x.mes === m.mes);
+          if (p) p.itens = Parser.producaoDeChamados(m.chamados, m.ano, m.mes).itens;
         }
         await DB.salvarMes(m, { arquivo: nomeArq, usuario }); passo(`Gravado ${nomeMes(m.ano, m.mes)}…`);
       }

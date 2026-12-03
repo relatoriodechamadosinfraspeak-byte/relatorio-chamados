@@ -253,8 +253,11 @@
           else if (sit === "pendente") { a.pendentes++; a.abertos++; }
           else if (a === tot) tot.fora[c.estado || "—"] = (tot.fora[c.estado || "—"] || 0) + 1;
         }
-        if (conta("sla")) { if (c.sla === "Cumprido") a.sla_ok++; else if (c.sla === "Não cumprido") a.sla_not++; else a.sem_sla++; }
-        if (conta("tipos")) a.tipos[c.servico] = (a.tipos[c.servico] || 0) + 1;
+        // SLA e Tipos usam a mesma base do ABERTO (atendido + pendente); pausados ficam fora
+        if (sit !== "fora") {
+          if (conta("sla")) { if (c.sla === "Cumprido") a.sla_ok++; else if (c.sla === "Não cumprido") a.sla_not++; else a.sem_sla++; }
+          if (conta("tipos")) a.tipos[c.servico] = (a.tipos[c.servico] || 0) + 1;
+        }
       }
     }
     const ordemRegras = cfg().regras.map((r) => r.local);
@@ -607,7 +610,7 @@
     const ano = opcoes.ano || (sug ? sug.ano : new Date().getFullYear());
     const mes = opcoes.mes || (sug ? sug.mes : new Date().getMonth() + 1);
     const r = montarMes({ exportacao: lido.linhas }, ano, mes);
-    const prod = producaoDeLista((r.mantidas || []).map((l) => l.fechado_por), ano, mes);
+    const prod = producaoDeChamados(r.mes ? r.mes.chamados : [], ano, mes);
     const avisos = [...r.avisos];
     if (sug && Object.keys(sug.contagem).length > 1) {
       const det = Object.entries(sug.contagem).sort().map(([k, v]) => `${MESES_PT[(k % 100) - 1]}/${Math.floor(k / 100)}: ${v}`).join(" · ");
@@ -721,6 +724,23 @@
     return { ...r, inicio: opcoes.inicio || ini, fim: opcoes.fim || fim, inicioDetectado: ini, fimDetectado: fim, arquivo: opcoes.arquivo || "", aba: nome };
   }
 
+  // produtividade a partir da lista de chamados do relatório:
+  // conta 1 por chamado ATENDIDO (Fechado), pelo "Fechado por"; nomes da lista EXCLUIR_PRODUTIVIDADE ficam fora
+  function producaoDeChamados(chamados, ano, mes) {
+    const cont = {}, fora = {};
+    let semNome = 0;
+    chamados.forEach((c) => {
+      if (situacao(c.estado) !== "atendido") return;
+      if (c.escopo && !String(c.escopo).split(",").includes("producao")) return;
+      if (vazio(c.fechado_por)) { semNome++; return; }
+      const nome = nomeColaborador(c.fechado_por);
+      if (ehExcluido(nome)) { fora[nome] = (fora[nome] || 0) + 1; return; }
+      cont[nome] = (cont[nome] || 0) + 1;
+    });
+    const itens = Object.entries(cont).sort((a, b) => b[1] - a[1]).map(([colaborador, quantidade], i) => ({ colaborador, quantidade, obs: "", ordem: i }));
+    return { ano, mes, itens, excluidos: fora, semNome };
+  }
+
   // chamado eliminado -> chamado do relatório (para inclusão manual)
   function chamadoDeEliminado(e) {
     return { id_chamado: e.id_chamado ? String(e.id_chamado) : "", prioridade: e.prioridade || "", tipo: e.tipo || "", servico: e.servico || tipoServico(e.tipo),
@@ -735,7 +755,7 @@
       data_reporte: l.data_reporte || null, fechado_em: l.fechado_em || null, tempo_iniciar: l.tempo_iniciar ?? null, tempo_fechar: l.tempo_fechar ?? null };
   }
 
-  const api = { chamadoDeEliminado, eliminadoParaGravar, nomeColaborador, ehExcluidoProd: ehExcluido, calcular, estadoExcluido, motivoExclusao, situacao, analisarSemanal, classeEstado, analisar, analisarArquivo, analisarExportacao, analisarPartes, tipoDaAba, lerResumo, lerProducao, localDoEdificio, tipoServico, localPadrao, norm, MESES_PT };
+  const api = { producaoDeChamados, chamadoDeEliminado, eliminadoParaGravar, nomeColaborador, ehExcluidoProd: ehExcluido, calcular, estadoExcluido, motivoExclusao, situacao, analisarSemanal, classeEstado, analisar, analisarArquivo, analisarExportacao, analisarPartes, tipoDaAba, lerResumo, lerProducao, localDoEdificio, tipoServico, localPadrao, norm, MESES_PT };
   root.Parser = api;
   if (typeof module !== "undefined") module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

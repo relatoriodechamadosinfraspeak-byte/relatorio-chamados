@@ -15,7 +15,7 @@ window.CONFIG = {
 
   // PRODUTIVIDADE ("Fechado por"): nomes que NÃO entram na contagem.
   // Basta um pedaço do nome, sem acento (maiúsculas/minúsculas tanto faz).
-  EXCLUIR_PRODUTIVIDADE: ["DHERCI", "EGUIMARCIO", "MARCELO BRUNO", "JOSE AMAURY", "WERLES"],
+  EXCLUIR_PRODUTIVIDADE: ["DHERCI", "EGUIMARCIO", "MARCELO BRUNO", "JOSE AMAURY", "WERLES", "ADMINISTRATIVO"],
 
   // ADM: pode importar planilhas, excluir meses e ajustar o SLA (usuário antes do @)
   ADMS: ["marcelo.melo"],
