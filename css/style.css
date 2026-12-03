@@ -227,3 +227,18 @@ tr.linha-ok td { background: #f4faec; }
 .elim-grupo[open] > summary::before { content: "▾"; }
 .elim-grupo .tabela-wrap { margin: 0 10px 10px; }
 .elx-resumo { margin-top: 8px; font-size: .95rem; }
+
+/* ---------- cartões de SLA e Tipos ---------- */
+.loc-geral-nums.cinco { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.cor-slaok { color: #2f5fa8; } .cor-slanot { color: #b7791f; }
+.loc-cartao tr.linha-slaok td { background: #dbe6f7; }
+.loc-cartao tr.linha-slanot td { background: #fde9b8; }
+.loc-cartao tr.linha-slaok td:first-child, .loc-cartao tr.linha-slanot td:first-child { color: var(--texto); }
+.tipos-geral { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
+.tipos-geral div { display: flex; flex-direction: column; background: #f7f8fa; border-radius: 8px; padding: 8px 10px; }
+.tipos-geral span { color: var(--texto-2); font-size: .85rem; font-weight: 600; }
+.tipos-geral b { font-size: 1.5rem; font-variant-numeric: tabular-nums; }
+.tipos-geral em { font-style: normal; color: var(--texto-2); font-size: .82rem; }
+.tipos-geral .tg-total { background: var(--grafite); }
+.tipos-geral .tg-total span, .tipos-geral .tg-total b, .tipos-geral .tg-total em { color: #fff; }
+@media (max-width: 900px) { .loc-geral-nums.cinco { grid-template-columns: repeat(2, 1fr); } }

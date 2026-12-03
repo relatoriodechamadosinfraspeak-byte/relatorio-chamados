@@ -318,7 +318,28 @@
     const m = S.sel; const locais = (await locaisDe(m.ano, m.mes)).filter((l) => (l.sla_ok || 0) + (l.sla_not || 0) > 0);
     const ord = [...locais].sort((a, b) => pctSla(a) - pctSla(b));
     const abaixo = ord.filter((l) => pctSla(l) < META_SLA);
-    conteudo.innerHTML = `<div class="cabecalho-pag"><h2>SLA — ${nomeMes(m.ano, m.mes)}</h2></div>
+    const todosLoc = (await locaisDe(m.ano, m.mes)).filter((l) => l.abertos || (l.sla_ok || 0) + (l.sla_not || 0)).sort((a, b) => a.local.localeCompare(b.local, "pt-BR"));
+    const mesUp = MESES[m.mes - 1].toUpperCase();
+    const fechSla = (x) => (x.sla_ok || 0) + (x.sla_not || 0);
+    const cartaoSla = (l) => { const p = pctSla(l), ok = p >= META_SLA; return cartaoQuadro(l.local, mesUp, [
+      ["Aberto", fmt(l.abertos)], ["Fechado", fmt(fechSla(l))],
+      ["SLA OK", fmt(l.sla_ok), "linha-slaok"], ["SLA NOT", fmt(l.sla_not), "linha-slanot"],
+      ["%(Atendida)", `<span class="selo ${p == null ? "neutro" : ok ? "bom" : "ruim"}">${fmtPct(p, 2)}</span>`, "loc-pct"]], p == null ? "" : barraMeta(p, META_SLA)); };
+    conteudo.innerHTML = `<div class="cabecalho-pag"><h2>SLA — ${nomeMes(m.ano, m.mes)}</h2>
+        <div class="modos sem-imprimir" style="margin:0"><button class="modo ${S.slaCartoes === false ? "" : "ativa"}" id="slaVerCart">▦ Mostrar cartões</button><button class="modo ${S.slaCartoes === false ? "ativa" : ""}" id="slaOcCart">Ocultar cartões</button></div></div>
+      <div class="loc-geral">
+        <div class="loc-geral-tit">SLA GERAL — ${mesUp}/${m.ano}</div>
+        <div class="loc-geral-nums cinco">
+          <div><span>Aberto</span><b>${fmt(m.abertos)}</b></div>
+          <div><span>Fechado</span><b>${fmt(fechSla(m))}</b></div>
+          <div><span>SLA OK</span><b class="cor-slaok">${fmt(m.sla_ok)}</b></div>
+          <div><span>SLA NOT</span><b class="cor-slanot">${fmt(m.sla_not)}</b></div>
+          <div class="pct"><span>%(Atendida)</span><b class="${pctSla(m) >= META_SLA ? "bom" : "ruim"}">${fmtPct(pctSla(m), 2)}</b></div>
+        </div>
+        <div class="barra-pct"><div style="width:${Math.min(100, pctSla(m) || 0)}%" class="${pctSla(m) >= META_SLA ? "bom" : "ruim"}"></div><i style="left:${META_SLA}%" title="Meta ${META_SLA}%"></i></div>
+        <div class="loc-legenda"><span><i class="bom"></i>na meta (≥ ${META_SLA}%)</span><span><i class="ruim"></i>abaixo da meta</span><span>Fechado = SLA OK + SLA NOT · %(Atendida) = SLA OK ÷ Fechado</span><span>${todosLoc.filter((l) => pctSla(l) >= META_SLA).length} de ${todosLoc.filter((l) => fechSla(l) > 0).length} locais na meta</span></div>
+      </div>
+      <div class="loc-grade ${S.slaCartoes === false ? "oculto" : ""}" id="slaCartoes" style="margin-bottom:18px">${todosLoc.map(cartaoSla).join("")}</div>
       <div class="kpis">
         <div class="kpi destaque"><div class="rot">% SLA geral</div><div class="val">${fmtPct(pctSla(m))}</div><div class="var">meta ${META_SLA}%</div></div>
         <div class="kpi"><div class="rot">Fechados com SLA</div><div class="val">${fmt((m.sla_ok || 0) + (m.sla_not || 0))}</div></div>
@@ -333,6 +354,8 @@
           <div class="grafico" style="height:${Math.max(300, ord.length * 26 + 40)}px"><canvas id="gSlaLoc"></canvas></div></div>
         <div class="cartao"><h3>Tabela de SLA</h3><div class="sub">Clique no cabeçalho para ordenar</div><div id="tabSla"></div></div>
       </div>`;
+    $("#slaVerCart").onclick = () => { S.slaCartoes = true; $("#slaCartoes").classList.remove("oculto"); $("#slaVerCart").classList.add("ativa"); $("#slaOcCart").classList.remove("ativa"); };
+    $("#slaOcCart").onclick = () => { S.slaCartoes = false; $("#slaCartoes").classList.add("oculto"); $("#slaOcCart").classList.add("ativa"); $("#slaVerCart").classList.remove("ativa"); };
     grafico($("#gSlaLoc"), { type: "bar", data: { labels: ord.map((l) => l.local), datasets: [{ label: "% SLA", data: ord.map((l) => +pctSla(l).toFixed(2)), backgroundColor: ord.map((l) => (pctSla(l) >= META_SLA ? COR_ATEND : COR_RUIM)), ...barraOpts }] },
       options: { indexAxis: "y", plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => { const l = ord[c.dataIndex]; return ` ${fmtPct(c.raw)} — ${fmt(l.sla_ok)} cumpridos de ${fmt(l.sla_ok + l.sla_not)}`; } } } },
         scales: { x: { min: 0, max: 100, ticks: { callback: (v) => v + "%" } }, y: { grid: { display: false }, ticks: { font: { size: 12 } } } } } });
@@ -347,18 +370,39 @@
     });
   }
 
+  /* cartão por local no formato da planilha (usado em SLA e Tipos) */
+  function cartaoQuadro(titulo, mesUp, linhas, rodape) {
+    return `<div class="loc-cartao"><div class="loc-cab"><span>${esc(titulo)}</span><em>${mesUp}</em></div>
+      <table><tbody>${linhas.map(([r, v, cls]) => `<tr class="${cls || ""}"><td>${r}</td><td>${v}</td></tr>`).join("")}</tbody></table>${rodape || ""}</div>`;
+  }
+  const barraMeta = (p, meta) => `<div class="barra-pct fina"><div style="width:${Math.min(100, p || 0)}%" class="${p >= meta ? "bom" : "ruim"}"></div><i style="left:${meta}%"></i></div>`;
+
   /* =================== TIPOS =================== */
   async function rTipos() {
     const m = S.sel; const locais = (await locaisDe(m.ano, m.mes)).filter((l) => l.abertos || Object.values(l.tipos || {}).some((v) => v));
     const nomesTipos = Object.keys(m.tipos || {}).length ? Object.keys(m.tipos) : [...new Set(locais.flatMap((l) => Object.keys(l.tipos || {})))];
     const tot = Object.values(m.tipos || {}).reduce((s, v) => s + (v || 0), 0);
     const ordT = [...nomesTipos].sort((a, b) => (m.tipos[b] || 0) - (m.tipos[a] || 0));
-    conteudo.innerHTML = `<div class="cabecalho-pag"><h2>Tipos de Serviço — ${nomeMes(m.ano, m.mes)}</h2><button class="sem-imprimir" id="csvTipos">⬇ Baixar (Excel/CSV)</button></div>
+    const mesUp = MESES[m.mes - 1].toUpperCase();
+    const ordemFixa = [...(window.TIPOS_SERVICO || []), ...nomesTipos.filter((t) => !(window.TIPOS_SERVICO || []).includes(t))].filter((t) => nomesTipos.includes(t) || (window.TIPOS_SERVICO || []).includes(t));
+    const locAZ = [...locais].sort((a, b) => a.local.localeCompare(b.local, "pt-BR"));
+    const cartaoTipo = (l) => { const tt = ordemFixa.reduce((s2, t) => s2 + ((l.tipos || {})[t] || 0), 0);
+      return cartaoQuadro(l.local, mesUp, [...ordemFixa.map((t) => [t, fmt((l.tipos || {})[t] || 0)]), ["Total", `<b>${fmt(tt)}</b>`, "loc-pct"]]); };
+    conteudo.innerHTML = `<div class="cabecalho-pag"><h2>Tipos de Serviço — ${nomeMes(m.ano, m.mes)}</h2>
+        <div class="modos sem-imprimir" style="margin:0"><button class="modo ${S.tipCartoes === false ? "" : "ativa"}" id="tipVerCart">▦ Mostrar cartões</button><button class="modo ${S.tipCartoes === false ? "ativa" : ""}" id="tipOcCart">Ocultar cartões</button></div>
+        <button class="sem-imprimir" id="csvTipos">⬇ Baixar (Excel/CSV)</button></div>
+      <div class="loc-geral">
+        <div class="loc-geral-tit">TIPOS DE SERVIÇO — GERAL — ${mesUp}/${m.ano}</div>
+        <div class="tipos-geral">${ordemFixa.map((t) => `<div><span>${esc(t)}</span><b>${fmt(m.tipos[t] || 0)}</b><em>${fmtPct(pct(m.tipos[t] || 0, tot), 1)}</em></div>`).join("")}<div class="tg-total"><span>Total</span><b>${fmt(tot)}</b><em>100%</em></div></div>
+      </div>
+      <div class="loc-grade ${S.tipCartoes === false ? "oculto" : ""}" id="tipCartoes" style="margin-bottom:18px">${locAZ.map(cartaoTipo).join("")}</div>
       <div class="grade g2">
         <div class="cartao"><h3>Consolidado do mês</h3><div class="sub">Total: ${fmt(tot)} chamados</div><div class="grafico"><canvas id="gT"></canvas></div></div>
         <div class="cartao"><h3>Participação</h3><div class="sub">% de cada tipo no total</div><div id="tabT"></div></div>
       </div>
       <div class="cartao" style="margin-top:18px"><h3>Tipos de serviço por local</h3><div class="sub">Quanto mais escura a célula, mais chamados</div><div id="matriz"></div></div>`;
+    $("#tipVerCart").onclick = () => { S.tipCartoes = true; $("#tipCartoes").classList.remove("oculto"); $("#tipVerCart").classList.add("ativa"); $("#tipOcCart").classList.remove("ativa"); };
+    $("#tipOcCart").onclick = () => { S.tipCartoes = false; $("#tipCartoes").classList.add("oculto"); $("#tipOcCart").classList.add("ativa"); $("#tipVerCart").classList.remove("ativa"); };
     grafico($("#gT"), { type: "bar", data: { labels: ordT, datasets: [{ label: "Chamados", data: ordT.map((t) => m.tipos[t] || 0), backgroundColor: COR_ATEND, ...barraOpts }] },
       options: { plugins: { legend: { display: false } }, scales: { x: eixoX(), y: { beginAtZero: true } } } });
     tabela($("#tabT"), { colunas: [{ t: "Tipo", k: "t" }, { t: "Chamados", k: "v", num: 1, fmt: (r) => fmt(r.v) }, { t: "%", k: "p", num: 1, fmt: (r) => fmtPct(r.p) }],
