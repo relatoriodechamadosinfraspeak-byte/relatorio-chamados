@@ -1044,7 +1044,7 @@
       </div>
       <div class="grade g2" style="margin-top:18px">
         <div class="cartao"><h3>Meses gravados</h3><div class="sub">"Dados" = calculado chamado a chamado · "Resumo" = totais lidos da aba do mês</div><div id="tabMeses"></div></div>
-        <div class="cartao"><h3>Últimos envios</h3><div class="sub">${DB.modo === "online" ? "A planilha original fica guardada e pode ser baixada" : "No modo local o arquivo original não é guardado"}</div><div id="tabEnvios"></div></div>
+        <div class="cartao"><div class="cabecalho-pag" style="margin:0 0 4px"><h3 style="margin-right:auto">Últimos envios</h3>${envios.length > 1 ? '<button class="perigo" id="limparEnvios">🗑 Limpar anteriores (manter o último)</button>' : ""}</div><div class="sub">${DB.modo === "online" ? "A planilha original fica guardada e pode ser baixada" : "No modo local o arquivo original não é guardado"}. Limpar o histórico não altera os dados dos meses gravados.</div><div id="tabEnvios"></div></div>
       </div>`;
 
     // troca de modo
@@ -1103,7 +1103,21 @@
       { t: "Quando", k: "enviado_em", fmt: (e) => new Date(e.enviado_em).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) },
       { t: "Arquivo", k: "arquivo", fmt: (e) => (e.caminho ? `<a href="#" data-baixar="${esc(e.caminho)}">${esc(e.arquivo)}</a>` : esc(e.arquivo)) },
       { t: "Conteúdo", k: "resumo", fmt: (e) => `<span class="mudo">${esc(e.resumo || "")}</span>` },
-      { t: "Por", k: "enviado_por" }], linhas: envios });
+      { t: "Por", k: "enviado_por" },
+      { t: "", k: "x", fmt: (e) => `<button class="perigo" data-exenv="${e.id}" title="Excluir este envio do histórico">Excluir</button>` }], linhas: envios });
+    const excluirEnvios = async (lista, pergunta) => {
+      if (!lista.length || !confirm(pergunta)) return;
+      try { await DB.excluirEnvios(lista); trocarAba("importar"); } catch (err) { alert("Não foi possível excluir: " + err.message); }
+    };
+    $("#tabEnvios").querySelectorAll("[data-exenv]").forEach((b) => b.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const e = envios.find((x) => String(x.id) === b.dataset.exenv);
+      excluirEnvios([e], `Excluir do histórico o envio de ${new Date(e.enviado_em).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })} (${e.arquivo})? A planilha guardada também será apagada. Os dados dos meses não mudam. Não dá para desfazer.`);
+    }));
+    if ($("#limparEnvios")) $("#limparEnvios").onclick = () => {
+      const antigos = envios.slice(1);
+      excluirEnvios(antigos, `Excluir ${antigos.length} envio(s) anteriores do histórico, mantendo só o mais recente? As planilhas guardadas desses envios também serão apagadas. Os dados dos meses não mudam. Não dá para desfazer.`);
+    };
     $("#tabEnvios").querySelectorAll("[data-baixar]").forEach((a) => a.addEventListener("click", async (e) => {
       e.preventDefault();
       try { window.open(await DB.linkArquivo(a.dataset.baixar), "_blank"); } catch (err) { alert("Não foi possível baixar: " + err.message); }

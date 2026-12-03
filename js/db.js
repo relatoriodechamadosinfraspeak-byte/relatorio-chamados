@@ -131,6 +131,14 @@
         return r.data.signedUrl;
       },
       async registrarEnvio(e) { ok(await sb.from("rel_envios").insert(e)); },
+      async excluirEnvios(lista) {
+        const caminhos = lista.map((e) => e.caminho).filter(Boolean);
+        if (caminhos.length) { const r = await sb.storage.from(BUCKET).remove(caminhos); if (r.error) console.warn("Arquivos não apagados do Storage:", r.error.message); }
+        const ids = lista.map((e) => e.id);
+        const r = await sb.from("rel_envios").delete().in("id", ids).select("id");
+        if (r.error) throw new Error(r.error.message);
+        if ((r.data || []).length < ids.length) throw new Error("O banco não permitiu excluir o histórico (permissão do Supabase).");
+      },
       async ehAdm() {
         const r = await sb.rpc("rel_eh_adm");
         return !r.error && r.data === true;
@@ -197,6 +205,7 @@
       async guardarArquivo() { return null; },
       async linkArquivo() { return null; },
       async registrarEnvio(e) { mem.envios.push({ ...e, id: Date.now(), enviado_em: new Date().toISOString() }); gravar(); },
+      async excluirEnvios(lista) { const ids = lista.map((e) => e.id); mem.envios = mem.envios.filter((e) => !ids.includes(e.id)); gravar(); },
       async ehAdm() { return true; },
       async listarAjustes(ano, mes) { return (mem.ajustes || []).filter((a) => a.ano === ano && a.mes === mes); },
       async salvarAjustes(linhas) {
