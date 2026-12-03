@@ -217,7 +217,8 @@
     conteudo.innerHTML = `<div class="cabecalho-pag"><h2>Chamados por Local — ${nomeMes(m.ano, m.mes)}</h2>
         <div class="modos sem-imprimir" style="margin:0"><button class="modo" data-vis="cartoes">▦ Cartões</button><button class="modo" data-vis="tabela">☰ Tabela</button></div>
         <label class="sem-imprimir">Ordenar: <select id="locOrd"><option value="nome">Nome do local (A a Z)</option><option value="abertos">Mais chamados</option><option value="pct_desc">Maior % atendimento</option><option value="pct_asc">Menor % atendimento</option><option value="relatorio">Ordem do relatório</option></select></label>
-        <button class="sem-imprimir" id="csvLocais">⬇ Baixar (Excel/CSV)</button></div>
+        <button class="sem-imprimir" id="csvLocais">⬇ Baixar resumo (Excel/CSV)</button>
+        ${temChamados ? `<button class="sem-imprimir primario" id="csvChamAbertos">⬇ Baixar os ${fmt(tot.abertos)} chamados</button>` : ""}</div>
       <div class="loc-geral">
         <div class="loc-geral-tit">GERAL — ${nomeMesUp}/${m.ano}</div>
         <div class="loc-geral-nums">
@@ -278,6 +279,13 @@
     document.querySelectorAll("[data-vis]").forEach((b) => (b.onclick = () => { modo = S.modoLocais = b.dataset.vis; desenhar(); }));
     $("#locOrd").onchange = (e) => { ordem = S.ordemLocais = e.target.value; desenhar(); };
     desenhar();
+    if ($("#csvChamAbertos")) $("#csvChamAbertos").onclick = async () => {
+      const ch = (await chamadosDe(m.ano, m.mes)).filter((c) => Parser.situacao(c.estado) !== "fora" && (!c.escopo || String(c.escopo).split(",").includes("chamados")));
+      ch.sort((a, b) => a.local.localeCompare(b.local, "pt-BR") || String(a.id_chamado).localeCompare(String(b.id_chamado)));
+      baixarCSV(`chamados_do_relatorio_${m.ano}-${String(m.mes).padStart(2, "0")}.csv`,
+        ["Id chamado", "Local", "Edifício", "Tipo de serviço", "Tipo (completo)", "Prioridade", "Situação", "Conta como", "Resolução", "SLA", "Fechado por", "Reportado em", "Fechado em"],
+        ch.map((c) => [c.id_chamado || "", c.local, c.edificio, c.servico, c.tipo, c.prioridade || "", c.estado, Parser.situacao(c.estado) === "atendido" ? "Atendido" : "Pendente", c.resolucao, c.sla, c.fechado_por || "", c.data_reporte || "", c.fechado_em || ""]));
+    };
     $("#csvLocais").onclick = () => baixarCSV(`chamados_por_local_${m.ano}-${String(m.mes).padStart(2, "0")}.csv`,
       ["Local", "Aberto", "Atendido", "Pendente", "Porcentagem (Atendido ÷ Aberto)"],
       [...ordenar().map((l) => [l.local, l.abertos, l.atendidos, l.pendentes, fmtPct(pctAtend(l), 2)]), ["TOTAL GERAL", tot.abertos, tot.atendidos, tot.pendentes, fmtPct(pctAtend(tot), 2)]]);
@@ -486,6 +494,7 @@
           <input type="search" id="fBusca" placeholder="Buscar edifício ou tipo…" style="min-width:260px" />
           <select id="fLocal"><option value="">Todos os locais</option>${opt(uniq("local"))}</select>
           <select id="fServ"><option value="">Todos os tipos</option>${opt(uniq("servico"))}</select>
+          <select id="fAberto"><option value="">Todos os chamados gravados</option><option value="aberto">Só os que contam no ABERTO (atendido + pendente)</option><option value="fora">Só os fora do ABERTO (pausados etc.)</option></select>
           <select id="fEst"><option value="">Todas as situações</option>${opt(uniq("estado"))}</select>
           <select id="fSla"><option value="">Todo SLA</option>${opt(uniq("sla"))}</select>
           <select id="fRes"><option value="">Toda resolução</option>${opt(uniq("resolucao"))}</select>
@@ -497,7 +506,8 @@
     let filtrados = ch;
     const aplicar = () => {
       const b = Parser.norm($("#fBusca").value), l = $("#fLocal").value, s = $("#fServ").value, e = $("#fEst").value, sl = $("#fSla").value, r = $("#fRes").value;
-      filtrados = ch.filter((c) => (!l || c.local === l) && (!s || c.servico === s) && (!e || c.estado === e) && (!sl || c.sla === sl) && (!r || c.resolucao === r) && (!b || Parser.norm(c.edificio + " " + c.tipo).includes(b)));
+      const fc = $("#fAberto").value;
+      filtrados = ch.filter((c) => (!fc || (fc === "aberto" ? Parser.situacao(c.estado) !== "fora" : Parser.situacao(c.estado) === "fora")) && (!l || c.local === l) && (!s || c.servico === s) && (!e || c.estado === e) && (!sl || c.sla === sl) && (!r || c.resolucao === r) && (!b || Parser.norm(c.edificio + " " + c.tipo).includes(b)));
       $("#fConta").textContent = `${fmt(filtrados.length)} de ${fmt(ch.length)} chamados`;
       const LIM = 3000;
       tabela($("#tabCh"), { colunas: [
@@ -509,10 +519,10 @@
         linhas: filtrados.slice(0, LIM) });
       if (filtrados.length > LIM) $("#tabCh").insertAdjacentHTML("beforeend", `<div class="aviso info">Mostrando os primeiros ${LIM}. Use os filtros ou baixe o CSV para ver todos.</div>`);
     };
-    ["fBusca", "fLocal", "fServ", "fEst", "fSla", "fRes"].forEach((id) => $("#" + id).addEventListener("input", aplicar));
-    $("#fLimpar").onclick = () => { ["fBusca", "fLocal", "fServ", "fEst", "fSla", "fRes"].forEach((id) => ($("#" + id).value = "")); aplicar(); };
-    $("#csvCh").onclick = () => baixarCSV(`chamados_${m.ano}-${String(m.mes).padStart(2, "0")}.csv`, ["Nº", "Local", "Edifício", "Tipo de serviço", "Tipo", "Situação", "Resolução", "SLA"],
-      filtrados.map((c) => [c.linha, c.local, c.edificio, c.servico, c.tipo, c.estado, c.resolucao, c.sla]));
+    ["fBusca", "fAberto", "fLocal", "fServ", "fEst", "fSla", "fRes"].forEach((id) => $("#" + id).addEventListener("input", aplicar));
+    $("#fLimpar").onclick = () => { ["fBusca", "fAberto", "fLocal", "fServ", "fEst", "fSla", "fRes"].forEach((id) => ($("#" + id).value = "")); aplicar(); };
+    $("#csvCh").onclick = () => baixarCSV(`chamados_${m.ano}-${String(m.mes).padStart(2, "0")}.csv`, ["Nº", "Id chamado", "Local", "Edifício", "Tipo de serviço", "Tipo", "Prioridade", "Situação", "Resolução", "SLA", "Fechado por", "Reportado em", "Fechado em"],
+      filtrados.map((c) => [c.linha, c.id_chamado || "", c.local, c.edificio, c.servico, c.tipo, c.prioridade || "", c.estado, c.resolucao, c.sla, c.fechado_por || "", c.data_reporte || "", c.fechado_em || ""]));
     aplicar();
   }
 
@@ -752,7 +762,7 @@
       </div>
       <div class="tabela-wrap" style="max-height:440px"><table><thead><tr><th style="width:36px"><input type="checkbox" id="elTodos" title="Marcar todos os listados" /></th><th>Id</th><th>Motivo da eliminação</th><th>Local</th><th>Tipo de serviço</th><th>Situação</th><th>SLA</th><th>Fechado por</th><th>Descrição do estado</th><th>Reportado em</th><th>Fechado em</th><th></th></tr></thead><tbody id="inLista"></tbody></table></div>
       <div class="acao-ajuste"><div><b>Marcados:</b> <span id="elSel">0</span></div><button class="primario" id="elIncluir">➕ Incluir marcados</button><button id="elCsv">⬇ Baixar lista (Excel/CSV)</button><span class="mudo">Usa o "Incluir em" e o "Motivo" do quadro acima.</span></div>
-      <h3 style="margin-top:16px">Chamados incluídos manualmente (${fmt(incl.length)})</h3>
+      <div class="cabecalho-pag" style="margin:16px 0 6px"><h3 style="margin-right:auto">Chamados incluídos manualmente (${fmt(incl.length)})</h3>${incl.length ? '<button id="inCsv">⬇ Baixar incluídos (Excel/CSV)</button>' : ""}</div>
       ${incl.length ? (() => {
         const ids = new Set(incl.map((i) => String(i.id_chamado)));
         const sem = Parser.calcular(chamados.filter((c) => !ids.has(String(c.id_chamado)))).totais;
@@ -836,6 +846,10 @@
     $("#inBtn").onclick = incluir;
     $("#inId").addEventListener("keydown", (ev) => { if (ev.key === "Enter") incluir(); });
 
+    if ($("#inCsv")) $("#inCsv").onclick = () => baixarCSV(`chamados_incluidos_${m.ano}-${String(m.mes).padStart(2, "0")}.csv`,
+      ["Id chamado", "Local", "Edifício", "Tipo de serviço", "Situação", "SLA", "Fechado por", "Descrição do estado", "Reportado em", "Fechado em", "Eliminado por", "Incluído em", "Motivo da inclusão", "Incluído por", "Quando"],
+      incl.map((i) => { const e = elim.find((x) => String(x.id_chamado) === String(i.id_chamado)) || {}; const c = chamados.find((x) => String(x.id_chamado) === String(i.id_chamado)) || {};
+        return [i.id_chamado, e.local || c.local, e.edificio || c.edificio, e.servico || c.servico, e.estado || c.estado, c.sla || e.sla, e.fechado_por || c.fechado_por, e.descricao || "", e.data_reporte || c.data_reporte || "", e.fechado_em || c.fechado_em || "", e.motivo || "", escopoTexto(i.escopo), i.motivo, i.incluido_por, new Date(i.incluido_em).toLocaleString("pt-BR")]; }));
     tabela($("#inHist"), { colunas: [
       { t: "Id", k: "id_chamado" },
       { t: "Local", k: "l", fmt: (i) => esc((elim.find((e) => String(e.id_chamado) === String(i.id_chamado)) || {}).local || "") },
