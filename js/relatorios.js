@@ -208,6 +208,29 @@
     return f;
   }
 
+  /* ================== 5) ESTAÇÕES BRT ================== */
+  function folhaBrt(m, linha, nomeLinha, nomes, estacoes, tipos) {
+    const f = novaFolha("portrait"), mesUp = MESES[m.mes - 1];
+    // colunas de quadros para caber numa folha A4 (≈ 9 linhas de quadros)
+    const colunas = Math.max(3, Math.ceil((nomes.length + 1) / 9));
+    const quadros = [...nomes, "CONSOLIDADO"];
+    const layout = { colunas, quadros, rotulos: {} };
+    const totT = {}; tipos.forEach((t) => (totT[t] = 0));
+    Object.values(estacoes).forEach((o) => tipos.forEach((t) => (totT[t] += o[t] || 0)));
+    grade(f, layout, [], (nome, r, c) => {
+      if (nome === "CONSOLIDADO") {
+        const tt = tipos.reduce((s, t) => s + totT[t], 0);
+        return quadro(f, r, c, "CONSOLIDADO", mesUp, [...tipos.map((t) => ({ rot: t, val: totT[t] })), { rot: "TOTAL", val: tt, er: { b: 1, sz: 14, fill: COR.azulClaro }, ev: { b: 1 } }],
+          { fillTitulo: COR.total });
+      }
+      const o = estacoes[nome] || {};
+      const tt = tipos.reduce((s, t) => s + (o[t] || 0), 0);
+      return quadro(f, r, c, nome.toUpperCase(), mesUp, [...tipos.map((t) => ({ rot: t, val: o[t] || 0 })), { rot: "TOTAL", val: tt, er: { b: 1 }, ev: { b: 1 } }]);
+    }, tipos.length + 2);
+    titulo(f, `TIPOS DE SERVIÇO — ${nomeLinha.toUpperCase()} — ${mesUp} ${m.ano}`, 2 + (colunas - 1) * 3 + 1, 14);
+    return f;
+  }
+
   /* ================== 4) PRODUTIVIDADE ================== */
   const SINGULAR = { Manutencionistas: "Manutencionista", Pintores: "Pintor", Jardineiros: "Jardineiro" };
   function folhaProducao(ano, mes, equipe, itens) {
@@ -397,10 +420,11 @@
     else if (tipo === "sla") { f = folhaSla(m, dados.locais); nome = `Relatorio - Chamados - SLA ${mm(m)}`; aba = MESES_CAP[m.mes - 1]; }
     else if (tipo === "tipos") { f = folhaTipos(m, dados.locais, dados.tipos); nome = `Relatorio - Chamados - Tipos Servicos - ${mm(m)}`; aba = MESES_CAP[m.mes - 1]; }
     else if (tipo === "producao") { f = folhaProducao(m.ano, m.mes, dados.equipe, dados.itens); nome = `Produtividade ${dados.equipe} - ${MESES_CAP[m.mes - 1]} - ${m.ano}`; aba = `${MESES_CAP[m.mes - 1]} ${m.ano}`; }
+    else if (tipo === "brt") { f = folhaBrt(m, dados.linha, dados.nomeLinha, dados.locais, dados.estacoes, dados.tipos); nome = `Relatorio Chamados ${dados.nomeLinha} - ${mm(m)}`; aba = MESES_CAP[m.mes - 1]; }
     else throw new Error("Relatório desconhecido");
     if (formato === "pdf") baixarBlob(await pdfBytes(f), nome + ".pdf");
     else baixarBlob(xlsxBytes(f, aba), nome + ".xlsx");
   }
 
-  window.Relatorios = { gerar, _folhas: { folhaLocais, folhaSla, folhaTipos, folhaProducao }, _xlsxBytes: xlsxBytes, _pdfBytes: pdfBytes };
+  window.Relatorios = { gerar, _folhas: { folhaLocais, folhaSla, folhaTipos, folhaProducao, folhaBrt }, _xlsxBytes: xlsxBytes, _pdfBytes: pdfBytes };
 })();

@@ -146,3 +146,84 @@ window.EQUIPES = {
    alguém das EQUIPES (ex.: "Realizado Welbes", "Realizada pintor Luciano"),
    o chamado conta na produtividade dessa pessoa. */
 window.PALAVRAS_EXECUCAO = ["REALIZAD", "FEIT", "CONCLUID", "EXECUTAD"];
+
+/* ============================================================
+   CHAMADOS POR ESTAÇÃO BRT — estações e terminais de cada eixo.
+   • A ordem da lista é a ordem dos quadros na tela e nos relatórios.
+   • "busca": pedaços do nome do Edifício que identificam o local
+     (sem acento; maiúsculas tanto faz; números sem zero à esquerda:
+     "RUA 08" casa com "RUA 8"). Basta um deles aparecer como
+     palavra inteira. Os mesmos nomes servem para ler as planilhas
+     antigas (Estação Rua 8, Terminal Praça A…).
+   • Conta só chamados com estado "Fechado" (já depois das
+     eliminações e com as inclusões feitas na aba Ajustes).
+   ============================================================ */
+window.ESTACOES_BRT = {
+  LO: {
+    nome: "BRT Leste - Oeste",
+    locais: [
+      { nome: "Estação Iquego", busca: ["IQUEGO"] },
+      { nome: "Estação Rua 8", busca: ["ESTACAO RUA 8"] },
+      { nome: "Terminal Padre Pelágio", busca: ["PADRE PELAGIO"] },
+      { nome: "Estação Capuava", busca: ["CAPUAVA"] },
+      { nome: "Estação Rua 7", busca: ["ESTACAO RUA 7"] },
+      { nome: "Terminal Dergo", busca: ["DERGO"] },
+      { nome: "Estação Anicuns", busca: ["ANICUNS"] },
+      { nome: "Estação Mercado Central", busca: ["MERCADO CENTRAL"] },
+      { nome: "Terminal Praça A", busca: ["TERMINAL PRACA A"] },
+      { nome: "Estação Cascavel", busca: ["CASCAVEL"] },
+      { nome: "Estação Botafogo", busca: ["BOTAFOGO"] },
+      { nome: "Terminal Praça Bíblia", busca: ["PRACA BIBLIA", "TERMINAL BIBLIA"] },
+      { nome: "Estação José Hermano", busca: ["JOSE HERMANO"] },
+      { nome: "Estação Universitário", busca: ["UNIVERSITARIO"] },
+      { nome: "Terminal Novo Mundo", busca: ["NOVO MUNDO"] },
+      { nome: "Estação Campinas", busca: ["ESTACAO CAMPINAS"] },
+      { nome: "Estação Bandeirante", busca: ["BANDEIRANTE"] },
+      { nome: "Terminal Senador Canedo", busca: ["SENADOR CANEDO"] },
+      { nome: "Estação Hemocentro", busca: ["HEMOCENTRO"] },
+      { nome: "Estação Vila Morais", busca: ["VILA MORAIS", "VILA MORAES"] },
+      { nome: "Estação Lago das Rosas", busca: ["LAGO DAS ROSAS"] },
+      { nome: "Estação Palmito", busca: ["PALMITO"] },
+      { nome: "Estação HGG", busca: ["HGG"] },
+      { nome: "Estação Anhanguera", busca: ["ESTACAO ANHANGUERA"] },
+      { nome: "Estação Jóquei", busca: ["JOQUEI"] },
+    ],
+  },
+  NS: {
+    nome: "BRT Norte - Sul",
+    locais: [
+      { nome: "Estação Hugo", busca: ["ESTACAO HUGO"] },
+      { nome: "Estação Jacarandá", busca: ["JACARANDA"] },
+      { nome: "Estação Tamboril", busca: ["TAMBORIL"] },
+      { nome: "Estação Praça do Violeiro", busca: ["VIOLEIRO"] },
+      { nome: "Estação Sucupira", busca: ["SUCUPIRA"] },
+      { nome: "Estação Ipê", busca: ["ESTACAO IPE"] },
+      { nome: "Estação Pequi", busca: ["PEQUI"] },
+      { nome: "Estação Ingá", busca: ["ESTACAO INGA"] },
+      { nome: "Estação Cruzeiro / Rua 87", busca: ["RUA 87"] },
+      { nome: "Estação Gabiroba", busca: ["GABIROBA"] },
+      { nome: "Estação Cruzeiro / Rua 86", busca: ["RUA 86"] },
+      { nome: "Estação Cajá", busca: ["ESTACAO CAJA"] },
+      { nome: "Estação Rua 84", busca: ["RUA 84"] },
+      { nome: "Estação Buriti", busca: ["BURITI"] },
+      { nome: "Estação Cívica Rua 83", busca: ["RUA 83"] },
+      { nome: "Estação Baru", busca: ["ESTACAO BARU"] },
+      { nome: "Estação Cívica Rua 85", busca: ["RUA 85"] },
+      { nome: "Estação Babaçu", busca: ["BABACU"] },
+      { nome: "Estação Cívica Av. Araguaia", busca: ["CIVICA AV ARAGUAIA", "CIVICA AVENIDA ARAGUAIA"] },
+      { nome: "Estação Aroeira", busca: ["AROEIRA"] },
+      { nome: "Estação Cívica Av. Tocantins", busca: ["TOCANTINS"] },
+      { nome: "Estação Angico", busca: ["ANGICO"] },
+      { nome: "Estação Pitanga", busca: ["PITANGA"] },
+      { nome: "Estação Angelin", busca: ["ANGELIN", "ANGELIM"] },
+      { nome: "Estação Murici", busca: ["MURICI"] },
+      { nome: "Terminal Isidória", busca: ["ISIDORIA"] },
+      { nome: "Estação Mangaba", busca: ["MANGABA"] },
+      { nome: "Terminal Hailé Pinheiro", busca: ["HAILE PINHEIRO"] },
+      { nome: "Estação Jenipapo", busca: ["JENIPAPO"] },
+      { nome: "Terminal Paulo Garcia", busca: ["PAULO GARCIA"] },
+      { nome: "Estação Jatobá", busca: ["JATOBA"] },
+      { nome: "Terminal Recanto do Bosque", busca: ["RECANTO DO BOSQUE"] },
+    ],
+  },
+};

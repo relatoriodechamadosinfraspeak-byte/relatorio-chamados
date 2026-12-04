@@ -161,6 +161,13 @@
       async listarSemanas() { return tudo(() => sb.from("rel_semanal").select("*").order("inicio", { ascending: false })); },
       async salvarSemana(w) { ok(await sb.from("rel_semanal").upsert(w, { onConflict: "inicio,fim" })); },
       async excluirSemana(id) { ok(await sb.from("rel_semanal").delete().eq("id", id)); },
+      // Chamados por Estação BRT (meses anteriores importados das planilhas BRT)
+      async listarBrt(linha) { return tudo(() => sb.from("rel_brt").select("ano,mes,linha,estacao,tipo,quantidade,arquivo,enviado_por,enviado_em").eq("linha", linha).order("ano").order("mes").order("id")); },
+      async salvarBrtMes(ano, mes, linha, linhas, meta) {
+        ok(await sb.from("rel_brt").delete().eq("ano", ano).eq("mes", mes).eq("linha", linha));
+        if (linhas.length) await gravarTolerante("rel_brt", linhas.map((l) => ({ ...l, ano, mes, linha, arquivo: meta.arquivo || null, enviado_por: meta.usuario || null })));
+      },
+      async excluirBrtMes(ano, mes, linha) { ok(await sb.from("rel_brt").delete().eq("ano", ano).eq("mes", mes).eq("linha", linha)); },
     };
   }
 
@@ -237,6 +244,13 @@
         mem.semanas.push({ ...w, id: Date.now(), enviado_em: new Date().toISOString() }); gravar();
       },
       async excluirSemana(id) { mem.semanas = (mem.semanas || []).filter((x) => x.id !== id); gravar(); },
+      async listarBrt(linha) { return (mem.brt || []).filter((x) => x.linha === linha); },
+      async salvarBrtMes(ano, mes, linha, linhas, meta) {
+        mem.brt = (mem.brt || []).filter((x) => !(x.ano === ano && x.mes === mes && x.linha === linha));
+        linhas.forEach((l) => mem.brt.push({ ...l, ano, mes, linha, arquivo: meta.arquivo || null, enviado_por: meta.usuario || null, enviado_em: new Date().toISOString() }));
+        gravar();
+      },
+      async excluirBrtMes(ano, mes, linha) { mem.brt = (mem.brt || []).filter((x) => !(x.ano === ano && x.mes === mes && x.linha === linha)); gravar(); },
     };
   }
 
