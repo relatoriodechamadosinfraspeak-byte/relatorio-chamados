@@ -54,10 +54,21 @@
   }
 
   /* lê uma planilha BRT antiga (uma aba por mês) */
-  function lerPlanilha(abas, ano) {
+  // mês mais citado nos cabeçalhos dos quadros (para planilhas de um mês só)
+  function mesDosQuadros(g) {
+    const votos = {};
+    g.forEach((row) => (row || []).forEach((v) => { if (typeof v === "string") { const i = MESES.indexOf(chaveTxt(v).trim()); if (i >= 0) votos[i] = (votos[i] || 0) + 1; } }));
+    const m = Object.entries(votos).sort((a, b) => b[1] - a[1])[0];
+    return m ? +m[0] : -1;
+  }
+  function lerPlanilha(abas, ano, mesForcado) {
     const meses = [];
+    const nomesAbas = Object.keys(abas);
+    const temAbaDeMes = nomesAbas.some((n) => MESES.indexOf(chaveTxt(n).trim()) >= 0);
     Object.entries(abas).forEach(([nomeAba, aba]) => {
-      const mi = MESES.indexOf(chaveTxt(nomeAba).trim());
+      let mi = MESES.indexOf(chaveTxt(nomeAba).trim());
+      // planilha de um mês só (ex.: aba "Estação Leste Oeste"): o mês vem dos quadros
+      if (mi < 0 && !temAbaDeMes && /^(DADOS|LOCAIS)$/i.test(nomeAba.trim()) === false) mi = mesForcado != null ? mesForcado - 1 : mesDosQuadros(aba.grid || []);
       if (mi < 0) return;
       const g = aba.grid || [];
       const est = {}, desconhecidos = new Set();

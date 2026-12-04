@@ -475,6 +475,7 @@
     const botoesLinha = Object.entries(LIN).map(([k, x]) => `<button class="modo ${k === linha ? "ativa" : ""}" data-lin="${k}">🚉 ${esc(x.nome)}</button>`).join("");
     let html = `<div class="cabecalho-pag"><h2>Chamados por Estação — ${esc(L.nome)}${m ? ` — ${nomeMes(m.ano, m.mes)}` : ""}</h2>
         <div class="modos sem-imprimir" style="margin:0">${botoesLinha}</div>
+        ${S.adm ? '<button class="primario sem-imprimir" id="brtIrImportar">⬆ Importar planilha / Atualizar dados</button>' : ""}
         ${lista.length ? `<label>Mês: <select id="bMes">${[...lista].reverse().map((x) => `<option value="${chave(x.ano, x.mes)}" ${x === m ? "selected" : ""}>${nomeMes(x.ano, x.mes)}</option>`).join("")}</select></label>
         <button class="sem-imprimir" data-rel="pdf">📄 Relatório PDF</button><button class="sem-imprimir" data-rel="xlsx">📊 Relatório Excel</button>
         <button class="sem-imprimir" id="csvBrt">⬇ Baixar (CSV)</button>` : ""}</div>`;
@@ -521,6 +522,7 @@
     }
     if (!m) { html += "<div id='brtAdm'></div>"; conteudo.innerHTML = html; }
     document.querySelectorAll("[data-lin]").forEach((b) => (b.onclick = () => { S.brtLinha = b.dataset.lin; rBrt(); }));
+    if ($("#brtIrImportar")) $("#brtIrImportar").onclick = () => { const c = $("#brtAdm"); if (c) c.scrollIntoView({ behavior: "smooth" }); const a = $("#brtArq"); if (a) a.click(); };
     if (S.adm) admBrt(lista.filter((x) => x.fonte === "planilha" || x.temPlanilha), tabelaFalta);
   }
 
@@ -531,9 +533,9 @@
     try { hist = await DB.listarBrt(linha); } catch (e) { /* tabela ainda não criada */ }
     const porMes = {}; hist.forEach((r) => { const k = chave(r.ano, r.mes); porMes[k] = porMes[k] || { ano: r.ano, mes: r.mes, total: 0, arquivo: r.arquivo }; porMes[k].total += r.quantidade || 0; });
     const gravados = Object.values(porMes).sort((a, b) => chave(a.ano, a.mes) - chave(b.ano, b.mes));
-    $("#brtAdm").innerHTML = `<div class="cartao" style="margin-top:18px"><h3>🛠 Importar planilha BRT (meses anteriores)</h3>
-      <div class="sub">Envie a planilha BRT antiga (uma aba por mês: JANEIRO, FEVEREIRO…). O sistema reconhece se é Leste-Oeste ou Norte-Sul.
-      Os meses que já têm a planilha de chamados importada no sistema são calculados direto dos chamados (só Fechados) — a planilha BRT fica guardada só como histórico.</div>
+    $("#brtAdm").innerHTML = `<div class="cartao" style="margin-top:18px"><h3>⬆ Importar planilha / Atualizar dados — BRT</h3>
+      <div class="sub">Envie a planilha BRT do mês (ex.: "Relatorio Chamados BRT Leste - Oeste - Fevereiro-2026") ou a planilha com várias abas de meses. O sistema reconhece se é Leste-Oeste ou Norte-Sul e o mês;
+      ao gravar, <b>os dados daquele mês são substituídos</b> pelos da planilha. Se o mês também tiver a planilha de chamados importada no sistema, a tela usa os chamados do sistema.</div>
       ${tabelaFalta ? '<div class="aviso alerta">Rode antes o <b>sql/brt.sql</b> no Supabase.</div>' : ""}
       <div class="filtros"><label>Ano das abas: <input type="number" id="brtAno" value="${(S.sel && S.sel.ano) || new Date().getFullYear()}" min="2000" max="2100" style="width:100px"></label>
         <label class="soltar" style="padding:10px 16px;margin:0"><input type="file" id="brtArq" accept=".xlsx,.xlsm,.xls" class="oculto"><b>📄 Escolher planilha BRT</b></label></div>
@@ -555,25 +557,32 @@
       const f = e.target.files[0]; if (!f) return;
       const prev = $("#brtPrevia"); prev.innerHTML = '<div class="mudo">Lendo…</div>';
       try {
+        const anoArq = (f.name.match(/(20\d\d)/) || [])[1];
+        if (anoArq) $("#brtAno").value = anoArq;
         const ano = +$("#brtAno").value || new Date().getFullYear();
         const r = BRT.lerPlanilha(await lerArquivo(f), ano);
         if (!r.linha) { prev.innerHTML = '<div class="aviso erro">Não reconheci as estações nesta planilha. Confira se é a planilha BRT (abas com os meses e quadros por estação).</div>'; return; }
         const LN = window.ESTACOES_BRT[r.linha];
+        const jaTem = {};
+        try { (await DB.listarBrt(r.linha)).forEach((g) => { const k = chave(g.ano, g.mes); jaTem[k] = (jaTem[k] || 0) + (g.quantidade || 0); }); } catch (e2) { /* tabela ainda não criada */ }
         const temSistema = new Set();
         for (const sm of S.meses) { const ch = await chamadosDe(sm.ano, sm.mes); if (ch.some((c) => c.edificio)) temSistema.add(chave(sm.ano, sm.mes)); }
         const sit = (x) => x.situacao === "vazio" ? '<span class="selo neutro">aba vazia</span>'
           : x.situacao === "repetido" ? `<span class="selo ruim">igual a ${esc(x.repeteDe)} — confira</span>`
           : x.situacao === "formula" ? `<span class="selo ruim">fórmulas da aba DADOS (mesmos dados de ${esc(x.repeteDe)})</span>`
-          : temSistema.has(chave(x.ano, x.mes)) ? '<span class="selo neutro">ok — o sistema usa os chamados gravados deste mês</span>' : '<span class="selo bom">ok</span>';
+          : temSistema.has(chave(x.ano, x.mes)) ? '<span class="selo neutro">ok — o sistema usa os chamados gravados deste mês</span>'
+          : jaTem[chave(x.ano, x.mes)] ? `<span class="selo bom">ok — atualiza o que está gravado (${fmt(jaTem[chave(x.ano, x.mes)])} → ${fmt(x.total)})</span>` : '<span class="selo bom">ok — mês novo</span>';
         prev.innerHTML = `<div class="aviso info">Planilha do <b>${esc(LN.nome)}</b>. Marque os meses que quer gravar (substitui o que já estiver gravado do mês).</div>
-          <div class="tabela-wrap"><table><thead><tr><th><input type="checkbox" id="brtTodos"></th><th>Aba</th><th>Mês</th><th class="num">Chamados lidos</th><th class="num">TOTAL na planilha</th><th class="num">Locais</th><th>Situação</th></tr></thead><tbody>
-          ${r.meses.map((x, i) => `<tr><td><input type="checkbox" data-bi="${i}" ${x.situacao === "ok" ? "checked" : ""} ${x.situacao === "vazio" ? "disabled" : ""}></td><td>${esc(x.aba)}</td><td>${nomeMes(x.ano, x.mes)}</td>
+          <div class="tabela-wrap"><table><thead><tr><th><input type="checkbox" id="brtTodos"></th><th>Aba</th><th>Mês (pode trocar)</th><th class="num">Chamados lidos</th><th class="num">TOTAL na planilha</th><th class="num">Locais</th><th>Situação</th></tr></thead><tbody>
+          ${r.meses.map((x, i) => `<tr><td><input type="checkbox" data-bi="${i}" ${x.situacao === "ok" ? "checked" : ""} ${x.situacao === "vazio" ? "disabled" : ""}></td><td>${esc(x.aba)}</td><td><select data-bm="${i}">${MESES.map((n, j) => `<option value="${j + 1}" ${j + 1 === x.mes ? "selected" : ""}>${n}/${x.ano}</option>`).join("")}</select></td>
             <td class="num">${fmt(x.total)}</td><td class="num">${x.totalPlanilha == null ? "—" : fmt(x.totalPlanilha)}${x.totalPlanilha != null && x.total && x.totalPlanilha !== x.total ? ' <span class="selo neutro" title="O TOTAL da planilha inclui quadros que não são estação (ex.: Preventivos)">≠</span>' : ""}</td>
             <td class="num">${Object.keys(x.estacoes).length}</td><td>${sit(x)}${x.desconhecidos.length ? `<br><span class="mudo">Não reconhecidos: ${esc(x.desconhecidos.join(", "))}</span>` : ""}</td></tr>`).join("")}</tbody></table></div>
           <button class="primario" id="brtGravar" style="margin-top:10px">Gravar meses marcados</button> <span id="brtSt" class="mudo"></span>`;
         $("#brtTodos").onchange = (ev) => document.querySelectorAll("[data-bi]:not(:disabled)").forEach((c) => (c.checked = ev.target.checked));
         $("#brtGravar").onclick = async () => {
-          const sel = [...document.querySelectorAll("[data-bi]:checked")].map((c) => r.meses[+c.dataset.bi]);
+          const sel = [...document.querySelectorAll("[data-bi]:checked")].map((c) => ({ ...r.meses[+c.dataset.bi], mes: +$(`[data-bm="${c.dataset.bi}"]`).value, ano: +$("#brtAno").value || r.meses[+c.dataset.bi].ano }));
+          const rep = sel.map((x) => x.mes).filter((v, i, a) => a.indexOf(v) !== i);
+          if (rep.length) return alert("Dois meses marcados estão com o mesmo mês escolhido. Ajuste a coluna Mês.");
           if (!sel.length) return alert("Marque pelo menos um mês.");
           const btn = $("#brtGravar"); btn.disabled = true;
           try {
