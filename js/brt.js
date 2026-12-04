@@ -17,7 +17,7 @@
   function indice() {
     if (cache) return cache;
     cache = [];
-    Object.entries(linhas()).forEach(([lk, L]) => L.locais.forEach((loc) => loc.busca.forEach((b) => cache.push({ linha: lk, nome: loc.nome, termo: chaveTxt(b) }))));
+    Object.entries(linhas()).forEach(([lk, L]) => L.locais.filter((l) => l.nome).forEach((loc) => loc.busca.forEach((b) => cache.push({ linha: lk, nome: loc.nome, termo: chaveTxt(b) }))));
     // termos mais longos primeiro (mais específicos)
     cache.sort((a, b) => b.termo.length - a.termo.length);
     return cache;
@@ -33,7 +33,7 @@
   }
   const bonito = (t) => { const s = String(t).trim().replace(/\s+/g, " "); return s.charAt(0).toUpperCase() + s.slice(1); };
   const vazioLinha = () => {
-    const o = {}; Object.entries(linhas()).forEach(([k, L]) => { o[k] = {}; L.locais.forEach((l) => { o[k][l.nome] = {}; tipos().forEach((t) => (o[k][l.nome][t] = 0)); }); });
+    const o = {}; Object.entries(linhas()).forEach(([k, L]) => { o[k] = {}; L.locais.filter((l) => l.nome).forEach((l) => { o[k][l.nome] = {}; tipos().forEach((t) => (o[k][l.nome][t] = 0)); }); });
     return o;
   };
 
@@ -141,5 +141,20 @@
     return o;
   }
 
-  window.BRT = { localDe, tipoDe, contarChamados, lerPlanilha, paraGravar, deGravadas, chaveTxt };
+  /* grupos na ordem da lista: cada terminal abre um grupo com as estações abaixo dele.
+     extras = locais com dados que não estão na lista (ficam num grupo "Outros") */
+  function grupos(linha, extras) {
+    const L = linhas()[linha]; const gs = [];
+    L.locais.forEach((l) => {
+      if (!l.nome) { gs.push({ titulo: l.grupo, nomes: [] }); return; }
+      if (l.terminal || !gs.length) gs.push({ titulo: l.nome, terminal: !!l.terminal, nomes: [] });
+      gs[gs.length - 1].nomes.push(l.nome);
+    });
+    const conhecidos = new Set(L.locais.filter((l) => l.nome).map((l) => l.nome));
+    const fora = (extras || []).filter((n) => !conhecidos.has(n));
+    if (fora.length) gs.push({ titulo: "Outros", nomes: fora });
+    return gs.filter((g) => g.nomes.length);
+  }
+
+  window.BRT = { grupos, localDe, tipoDe, contarChamados, lerPlanilha, paraGravar, deGravadas, chaveTxt };
 })();

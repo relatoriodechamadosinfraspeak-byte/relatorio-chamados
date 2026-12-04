@@ -488,7 +488,8 @@
       const tipos = tiposBrt(m.estacoes, m.fonte === "sistema");
       const totT = {}; tipos.forEach((t) => (totT[t] = 0));
       Object.values(m.estacoes).forEach((o) => tipos.forEach((t) => (totT[t] += o[t] || 0)));
-      const nomes = [...L.locais.map((l) => l.nome), ...Object.keys(m.estacoes).filter((n) => !L.locais.some((l) => l.nome === n))];
+      const grupos = BRT.grupos(linha, Object.keys(m.estacoes).filter((n) => Object.values(m.estacoes[n] || {}).some((v) => v)));
+      const nomes = grupos.flatMap((g) => g.nomes);
       const totEst = (n) => tipos.reduce((s, t) => s + ((m.estacoes[n] || {})[t] || 0), 0);
       const fonte = m.fonte === "sistema"
         ? `Calculado dos chamados gravados no sistema — só os <b>Fechados</b>, já com as eliminações e inclusões.`
@@ -498,7 +499,9 @@
         <div class="loc-geral-tit">${esc(L.nome.toUpperCase())} — CONSOLIDADO — ${mesUp}/${m.ano}</div>
         <div class="tipos-geral">${tipos.map((t) => `<div><span>${esc(t)}</span><b>${fmt(totT[t])}</b><em>${fmtPct(pct(totT[t], m.total), 1)}</em></div>`).join("")}<div class="tg-total"><span>Total</span><b>${fmt(m.total)}</b><em>100%</em></div></div>
       </div>
-      <div class="loc-grade" style="margin-bottom:18px">${nomes.map((n) => cartaoQuadro(n, mesUp, [...tipos.map((t) => [esc(t), fmt((m.estacoes[n] || {})[t] || 0)]), ["Total", `<b>${fmt(totEst(n))}</b>`, "loc-pct"]])).join("")}</div>
+      ${grupos.map((g) => `<div class="brt-grupo"><h3>${g.terminal ? "🚏" : "🚉"} ${esc(g.titulo)}${g.nomes.length > 1 ? ` <span class="mudo">— ${g.nomes.length} locais · ${fmt(g.nomes.reduce((s, n) => s + totEst(n), 0))} chamados</span>` : ""}</h3>
+        <div class="loc-grade">${g.nomes.map((n) => cartaoQuadro(n, mesUp, [...tipos.map((t) => [esc(t), fmt((m.estacoes[n] || {})[t] || 0)]), ["Total", `<b>${fmt(totEst(n))}</b>`, "loc-pct"]])).join("")}</div></div>`).join("")}
+      <div style="margin-bottom:18px"></div>
       <div class="grade g2">
         <div class="cartao"><h3>Chamados por mês — ${esc(L.nome)}</h3><div class="sub">Total de chamados fechados nas estações e terminais</div><div class="grafico"><canvas id="gBrt"></canvas></div></div>
         <div class="cartao"><h3>Ranking do mês</h3><div class="sub">Locais com mais chamados em ${nomeMes(m.ano, m.mes)}</div><div id="tabBrtRank"></div></div>
@@ -515,7 +518,7 @@
       tabela($("#tabBrtEvol"), { colunas: [{ t: "Local", k: "n", fmt: (r) => `<b>${esc(r.n)}</b>` }, ...doAno.map((x) => ({ t: MESES[x.mes - 1].slice(0, 3), k: "m" + x.mes, num: 1, fmt: (r) => fmt(r["m" + x.mes]) })), { t: "Total", k: "t", num: 1, fmt: (r) => `<b>${fmt(r.t)}</b>` }],
         linhas: nomes.map((n) => { const r = { n, t: 0 }; doAno.forEach((x) => { r["m" + x.mes] = totDe(x, n); r.t += r["m" + x.mes]; }); return r; }),
         rodape: Object.assign({ n: "TOTAL", t: fmt(doAno.reduce((s, x) => s + x.total, 0)) }, ...doAno.map((x) => ({ ["m" + x.mes]: fmt(x.total) }))) });
-      ligarRelatorios("brt", () => ({ mes: m, linha, nomeLinha: L.nome, locais: nomes, estacoes: m.estacoes, tipos }));
+      ligarRelatorios("brt", () => ({ mes: m, linha, nomeLinha: L.nome, grupos, estacoes: m.estacoes, tipos }));
       $("#csvBrt").onclick = () => baixarCSV(`brt_${linha}_${m.ano}-${String(m.mes).padStart(2, "0")}.csv`, ["Local", ...tipos, "Total"],
         [...nomes.map((n) => [n, ...tipos.map((t) => (m.estacoes[n] || {})[t] || 0), totEst(n)]), ["TOTAL", ...tipos.map((t) => totT[t]), m.total]]);
       $("#bMes").onchange = (e) => { S.brtMes = +e.target.value; rBrt(); };

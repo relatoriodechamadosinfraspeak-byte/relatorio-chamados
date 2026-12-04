@@ -209,11 +209,18 @@
   }
 
   /* ================== 5) ESTAÇÕES BRT ================== */
-  function folhaBrt(m, linha, nomeLinha, nomes, estacoes, tipos) {
+  function folhaBrt(m, linha, nomeLinha, grupos, estacoes, tipos) {
     const f = novaFolha("portrait"), mesUp = MESES[m.mes - 1];
-    // colunas de quadros para caber numa folha A4 (≈ 9 linhas de quadros)
-    const colunas = Math.max(3, Math.ceil((nomes.length + 1) / 9));
-    const quadros = [...nomes, "CONSOLIDADO"];
+    // cada grupo (terminal + suas estações) começa numa linha nova
+    const colunas = 4;
+    const quadros = [];
+    grupos.forEach((g) => {
+      while (quadros.length % colunas) quadros.push(null);
+      quadros.push(...g.nomes);
+    });
+    if (quadros.length % colunas === 0) quadros.push(null, null, null);
+    else while (quadros.length % colunas !== colunas - 1) quadros.push(null);
+    quadros.push("CONSOLIDADO");
     const layout = { colunas, quadros, rotulos: {} };
     const totT = {}; tipos.forEach((t) => (totT[t] = 0));
     Object.values(estacoes).forEach((o) => tipos.forEach((t) => (totT[t] += o[t] || 0)));
@@ -420,7 +427,7 @@
     else if (tipo === "sla") { f = folhaSla(m, dados.locais); nome = `Relatorio - Chamados - SLA ${mm(m)}`; aba = MESES_CAP[m.mes - 1]; }
     else if (tipo === "tipos") { f = folhaTipos(m, dados.locais, dados.tipos); nome = `Relatorio - Chamados - Tipos Servicos - ${mm(m)}`; aba = MESES_CAP[m.mes - 1]; }
     else if (tipo === "producao") { f = folhaProducao(m.ano, m.mes, dados.equipe, dados.itens); nome = `Produtividade ${dados.equipe} - ${MESES_CAP[m.mes - 1]} - ${m.ano}`; aba = `${MESES_CAP[m.mes - 1]} ${m.ano}`; }
-    else if (tipo === "brt") { f = folhaBrt(m, dados.linha, dados.nomeLinha, dados.locais, dados.estacoes, dados.tipos); nome = `Relatorio Chamados ${dados.nomeLinha} - ${mm(m)}`; aba = MESES_CAP[m.mes - 1]; }
+    else if (tipo === "brt") { f = folhaBrt(m, dados.linha, dados.nomeLinha, dados.grupos, dados.estacoes, dados.tipos); nome = `Relatorio Chamados ${dados.nomeLinha} - ${mm(m)}`; aba = MESES_CAP[m.mes - 1]; }
     else throw new Error("Relatório desconhecido");
     if (formato === "pdf") baixarBlob(await pdfBytes(f), nome + ".pdf");
     else baixarBlob(xlsxBytes(f, aba), nome + ".xlsx");

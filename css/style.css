@@ -242,3 +242,8 @@ tr.linha-ok td { background: #f4faec; }
 .tipos-geral .tg-total { background: var(--grafite); }
 .tipos-geral .tg-total span, .tipos-geral .tg-total b, .tipos-geral .tg-total em { color: #fff; }
 @media (max-width: 900px) { .loc-geral-nums.cinco { grid-template-columns: repeat(2, 1fr); } }
+
+/* Chamados por Estação BRT — grupos por terminal */
+.brt-grupo { margin: 18px 0 6px; }
+.brt-grupo > h3 { margin: 0 0 10px; font-size: 15px; padding-left: 10px; border-left: 4px solid var(--verde, #5e9e1e); }
+.brt-grupo > h3 .mudo { font-weight: 400; font-size: 13px; }
