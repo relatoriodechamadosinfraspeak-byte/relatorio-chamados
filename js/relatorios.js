@@ -258,17 +258,17 @@
     const f = novaFolha("portrait"), m = d.mes, MES_NOMES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
     const soma = (arr) => arr.reduce((a, b) => a + b, 0);
     const nc = d.nomes.length + 2;
-    for (let c = 2; c < 2 + nc; c++) por(f, 2, c, c === 2 ? `CHAMADOS POR ESTAÇÃO — GERAL BRT — ${MESES[m.mes - 1]} ${m.ano}` : "", { b: 1, sz: 16, al: "center", fill: COR.total, bd: { t: "medium", b: "medium", l: c === 2 ? "medium" : null, r: c === 1 + nc ? "medium" : null } });
+    for (let c = 2; c < 2 + nc; c++) por(f, 2, c, c === 2 ? `CHAMADOS POR ESTAÇÃO — GERAL BRT — ${d.rotulo}` : "", { b: 1, sz: 16, al: "center", fill: COR.total, bd: { t: "medium", b: "medium", l: c === 2 ? "medium" : null, r: c === 1 + nc ? "medium" : null } });
     f.merges.push([2, 2, 2, 1 + nc]); f.alt[2] = 24;
     let r = 4;
     r = tabelaSimples(f, r, `MÊS A MÊS — ${m.ano}`, ["Mês", ...d.nomes, "Total"],
       d.meses.map((x) => [MES_NOMES[x.mes - 1], ...x.vals, soma(x.vals)]),
       ["TOTAL", ...d.nomes.map((_, i) => soma(d.meses.map((x) => x.vals[i]))), soma(d.meses.map((x) => soma(x.vals)))]);
-    r = tabelaSimples(f, r, `TIPOS DE SERVIÇO — ${MESES[m.mes - 1]} ${m.ano}`, ["Tipo", ...d.nomes, "Total"],
+    r = tabelaSimples(f, r, `TIPOS DE SERVIÇO — ${d.rotulo}`, ["Tipo", ...d.nomes, "Total"],
       d.tipos.map((x) => [x.t, ...x.vals, soma(x.vals)]),
       ["TOTAL", ...d.nomes.map((_, i) => soma(d.tipos.map((x) => x.vals[i]))), soma(d.tipos.map((x) => soma(x.vals)))]);
     const tg = soma(d.grupos.map((g) => g.v));
-    tabelaSimples(f, r, `POR TERMINAL (com as estações do grupo) — ${MESES[m.mes - 1]} ${m.ano}`, ["Grupo", "BRT", "Chamados", "%"].slice(0, nc).concat(nc > 4 ? Array(nc - 4).fill("") : []),
+    tabelaSimples(f, r, `POR TERMINAL (com as estações do grupo) — ${d.rotulo}`, ["Grupo", "BRT", "Chamados", "%"].slice(0, nc).concat(nc > 4 ? Array(nc - 4).fill("") : []),
       d.grupos.map((g) => { const ln = [g.t, g.linha, g.v, tg ? g.v / tg : 0]; while (ln.length < nc) ln.push(""); return ln; }),
       (() => { const ln = ["TOTAL", "", tg, tg ? 1 : 0]; while (ln.length < nc) ln.push(""); return ln; })());
     // coluna de % da última tabela
@@ -467,7 +467,7 @@
     else if (tipo === "tipos") { f = folhaTipos(m, dados.locais, dados.tipos); nome = `Relatorio - Chamados - Tipos Servicos - ${mm(m)}`; aba = MESES_CAP[m.mes - 1]; }
     else if (tipo === "producao") { f = folhaProducao(m.ano, m.mes, dados.equipe, dados.itens); nome = `Produtividade ${dados.equipe} - ${MESES_CAP[m.mes - 1]} - ${m.ano}`; aba = `${MESES_CAP[m.mes - 1]} ${m.ano}`; }
     else if (tipo === "brt") { f = folhaBrt(m, dados.linha, dados.nomeLinha, dados.grupos, dados.estacoes, dados.tipos); nome = `Relatorio Chamados ${dados.nomeLinha} - ${mm(m)}`; aba = MESES_CAP[m.mes - 1]; }
-    else if (tipo === "brtGeral") { f = folhaBrtGeral(dados); nome = `Relatorio Chamados Geral BRT - ${mm(m)}`; aba = MESES_CAP[m.mes - 1]; }
+    else if (tipo === "brtGeral") { f = folhaBrtGeral(dados); nome = m.geral ? `Relatorio Chamados Geral BRT - ${m.ano}` : `Relatorio Chamados Geral BRT - ${mm(m)}`; aba = m.geral ? `Geral ${m.ano}` : MESES_CAP[m.mes - 1]; }
     else throw new Error("Relatório desconhecido");
     if (formato === "pdf") baixarBlob(await pdfBytes(f), nome + ".pdf");
     else baixarBlob(xlsxBytes(f, aba), nome + ".xlsx");

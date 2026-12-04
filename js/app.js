@@ -475,16 +475,33 @@
     const mapa = {};
     chaves.forEach((k) => porLinha[k].forEach((x) => { const c = chave(x.ano, x.mes); mapa[c] = mapa[c] || { ano: x.ano, mes: x.mes, linhas: {} }; mapa[c].linhas[k] = x; }));
     const lista = Object.values(mapa).sort((a, b) => chave(a.ano, a.mes) - chave(b.ano, b.mes));
-    let m = lista.find((x) => chave(x.ano, x.mes) === S.brtMes) || (S.sel && lista.find((x) => x.ano === S.sel.ano && x.mes === S.sel.mes)) || lista[lista.length - 1];
-    if (m) S.brtMes = chave(m.ano, m.mes);
+    // "Geral do ano" soma todos os meses do ano (padrão desta visão)
+    const anos = [...new Set(lista.map((x) => x.ano))].sort((a, b) => b - a);
+    const somaAno = (ano) => {
+      const meses = lista.filter((x) => x.ano === ano), linhas = {};
+      chaves.forEach((k) => {
+        const ms = meses.map((x) => x.linhas[k]).filter(Boolean);
+        if (!ms.length) return;
+        const est = {};
+        ms.forEach((x) => Object.entries(x.estacoes).forEach(([n, o]) => { est[n] = est[n] || {}; Object.entries(o).forEach(([t, v]) => (est[n][t] = (est[n][t] || 0) + v)); }));
+        linhas[k] = { estacoes: est, total: ms.reduce((s, x) => s + x.total, 0), fonte: ms.some((x) => x.fonte === "sistema") ? "sistema" : "planilha", nMeses: ms.length };
+      });
+      return { ano, mes: null, geral: true, linhas, nMeses: meses.length };
+    };
+    if (S.brtMesG == null || (typeof S.brtMesG === "string" && !anos.includes(+S.brtMesG.slice(1)))) S.brtMesG = anos.length ? "A" + anos[0] : null;
+    let m = null;
+    if (typeof S.brtMesG === "string") m = somaAno(+S.brtMesG.slice(1));
+    else m = lista.find((x) => chave(x.ano, x.mes) === S.brtMesG) || null;
+    if (!m && anos.length) { S.brtMesG = "A" + anos[0]; m = somaAno(anos[0]); }
+    const rotulo = m ? (m.geral ? `Geral ${m.ano}` : nomeMes(m.ano, m.mes)) : "";
     const totL = (x, k) => (x.linhas[k] ? x.linhas[k].total : 0);
     const totM = (x) => chaves.reduce((s, k) => s + totL(x, k), 0);
-    let html = `<div class="cabecalho-pag"><h2>Chamados por Estação — Geral BRT${m ? ` — ${nomeMes(m.ano, m.mes)}` : ""}</h2>${botoesBrt("GERAL")}
+    let html = `<div class="cabecalho-pag"><h2>Chamados por Estação — Geral BRT${m ? ` — ${rotulo}` : ""}</h2>${botoesBrt("GERAL")}
       ${S.adm ? '<button class="primario sem-imprimir" id="brtIrImportar">⬆ Importar planilha / Atualizar dados</button>' : ""}
-      ${lista.length ? `<label>Mês: <select id="bMes">${[...lista].reverse().map((x) => `<option value="${chave(x.ano, x.mes)}" ${x === m ? "selected" : ""}>${nomeMes(x.ano, x.mes)}</option>`).join("")}</select></label>
+      ${lista.length ? `<label>Mês: <select id="bMes">${anos.map((a) => `<option value="A${a}" ${S.brtMesG === "A" + a ? "selected" : ""}>📊 Geral ${a} (todos os meses)</option>`).join("")}${[...lista].reverse().map((x) => `<option value="${chave(x.ano, x.mes)}" ${S.brtMesG === chave(x.ano, x.mes) ? "selected" : ""}>${nomeMes(x.ano, x.mes)}</option>`).join("")}</select></label>
       <button class="sem-imprimir" data-rel="pdf">📄 Relatório PDF</button><button class="sem-imprimir" data-rel="xlsx">📊 Relatório Excel</button><button class="sem-imprimir" id="csvBrtG">⬇ Baixar (CSV)</button>` : ""}</div>`;
     if (!m) { conteudo.innerHTML = html + '<div class="cartao vazio"><div class="grande">Ainda não há dados dos BRT</div></div>'; ligarBotoesBrt(); return; }
-    const mesUp = MESES[m.mes - 1].toUpperCase();
+    const mesUp = m.geral ? `GERAL ${m.ano}` : MESES[m.mes - 1].toUpperCase() + "/" + m.ano;
     // tipos do mês (soma dos dois eixos)
     const tiposSet = new Set(); chaves.forEach((k) => { const x = m.linhas[k]; if (x) tiposBrt(x.estacoes, x.fonte === "sistema").forEach((t) => tiposSet.add(t)); });
     const tipos = [...tiposSet];
@@ -495,8 +512,8 @@
     const grupos = [];
     chaves.forEach((k) => { const x = m.linhas[k]; if (!x) return; BRT.grupos(k, Object.keys(x.estacoes)).forEach((g) => grupos.push({ linha: LIN[k].nome, titulo: g.titulo, n: g.nomes.length, v: g.nomes.reduce((s, n) => s + Object.values(x.estacoes[n] || {}).reduce((a, b) => a + b, 0), 0) })); });
     html += `<div class="loc-geral">
-        <div class="loc-geral-tit">GERAL BRT — ${mesUp}/${m.ano}</div>
-        <div class="tipos-geral">${chaves.map((k) => `<div><span>${esc(LIN[k].nome)}</span><b>${fmt(totL(m, k))}</b><em>${fmtPct(pct(totL(m, k), total), 1)}${m.linhas[k] ? (m.linhas[k].fonte === "sistema" ? " · do sistema" : " · da planilha") : " · sem dados"}</em></div>`).join("")}<div class="tg-total"><span>Total dos dois BRT</span><b>${fmt(total)}</b><em>100%</em></div></div>
+        <div class="loc-geral-tit">GERAL BRT — ${mesUp}${m.geral ? ` <span class="mudo" style="font-weight:400">· soma de ${m.nMeses} ${m.nMeses === 1 ? "mês" : "meses"}</span>` : ""}</div>
+        <div class="tipos-geral">${chaves.map((k) => `<div><span>${esc(LIN[k].nome)}</span><b>${fmt(totL(m, k))}</b><em>${fmtPct(pct(totL(m, k), total), 1)}${m.linhas[k] ? (m.geral ? "" : m.linhas[k].fonte === "sistema" ? " · do sistema" : " · da planilha") : " · sem dados"}</em></div>`).join("")}<div class="tg-total"><span>Total dos dois BRT</span><b>${fmt(total)}</b><em>100%</em></div></div>
         <div class="tipos-geral" style="margin-top:10px">${tipos.map((t) => { const v = chaves.reduce((s, k) => s + porTipo(k, t), 0); return `<div><span>${esc(t)}</span><b>${fmt(v)}</b><em>${fmtPct(pct(v, total), 1)}</em></div>`; }).join("")}</div>
       </div>
       <div class="grade g2" style="margin-top:18px">
@@ -504,12 +521,12 @@
         <div class="cartao"><h3>Mês a mês — ${m.ano}</h3><div class="sub">Total de cada BRT por mês</div><div id="tabBrtMes"></div></div>
       </div>
       <div class="grade g2" style="margin-top:18px">
-        <div class="cartao"><h3>Tipos de serviço — ${nomeMes(m.ano, m.mes)}</h3><div class="sub">Por eixo e total</div><div id="tabBrtTipo"></div></div>
-        <div class="cartao"><h3>Por terminal — ${nomeMes(m.ano, m.mes)}</h3><div class="sub">Cada terminal somado às estações do seu grupo</div><div id="tabBrtGrupo"></div></div>
+        <div class="cartao"><h3>Tipos de serviço — ${rotulo}</h3><div class="sub">Por eixo e total</div><div id="tabBrtTipo"></div></div>
+        <div class="cartao"><h3>Por terminal — ${rotulo}</h3><div class="sub">Cada terminal somado às estações do seu grupo</div><div id="tabBrtGrupo"></div></div>
       </div><div id="brtAdm"></div>`;
     conteudo.innerHTML = html;
     const cores = ["#5e9e1e", "#e8890c"];
-    grafico($("#gBrtG"), { type: "bar", data: { labels: doAno.map((x) => MESES[x.mes - 1].slice(0, 3)), datasets: chaves.map((k, i) => ({ label: LIN[k].nome, data: doAno.map((x) => totL(x, k)), backgroundColor: cores[i % 2], ...barraOpts })) },
+    grafico($("#gBrtG"), { type: "bar", data: { labels: doAno.map((x) => MESES[x.mes - 1].slice(0, 3)), datasets: chaves.map((k, i) => ({ label: LIN[k].nome, data: doAno.map((x) => totL(x, k)), backgroundColor: doAno.map((x) => (m.geral || x.mes === m.mes ? cores[i % 2] : cores[i % 2] + "66")), ...barraOpts })) },
       options: { plugins: { legend: { position: "bottom" } }, scales: { x: eixoX(), y: { beginAtZero: true } } } });
     tabela($("#tabBrtMes"), { colunas: [{ t: "Mês", k: "n" }, ...chaves.map((k) => ({ t: LIN[k].nome, k, num: 1, fmt: (r) => fmt(r[k]) })), { t: "Total", k: "t", num: 1, fmt: (r) => `<b>${fmt(r.t)}</b>` }],
       linhas: doAno.map((x) => Object.assign({ n: MESES[x.mes - 1], t: totM(x) }, ...chaves.map((k) => ({ [k]: totL(x, k) })))),
@@ -521,9 +538,9 @@
       linhas: grupos.map((g) => ({ ...g, p: pct(g.v, total) })), rodape: { titulo: "TOTAL", v: fmt(total), p: "100%" } });
     const linhasCsv = doAno.map((x) => [MESES[x.mes - 1] + "/" + x.ano, ...chaves.map((k) => totL(x, k)), totM(x)]);
     $("#csvBrtG").onclick = () => baixarCSV(`brt_geral_${m.ano}.csv`, ["Mês", ...chaves.map((k) => LIN[k].nome), "Total"], linhasCsv);
-    ligarRelatorios("brtGeral", () => ({ mes: m, nomes: chaves.map((k) => LIN[k].nome), meses: doAno.map((x) => ({ mes: x.mes, vals: chaves.map((k) => totL(x, k)) })),
+    ligarRelatorios("brtGeral", () => ({ mes: m, rotulo: mesUp, nomes: chaves.map((k) => LIN[k].nome), meses: doAno.map((x) => ({ mes: x.mes, vals: chaves.map((k) => totL(x, k)) })),
       tipos: tipos.map((t) => ({ t, vals: chaves.map((k) => porTipo(k, t)) })), grupos: grupos.map((g) => ({ t: g.titulo, linha: g.linha, v: g.v })) }));
-    $("#bMes").onchange = (e) => { S.brtMes = +e.target.value; rBrt(); };
+    $("#bMes").onchange = (e) => { const v = e.target.value; S.brtMesG = v.startsWith("A") ? v : +v; if (!v.startsWith("A")) S.brtMes = +v; rBrt(); };
     ligarBotoesBrt();
     if (S.adm) admBrt([], false);
   }
