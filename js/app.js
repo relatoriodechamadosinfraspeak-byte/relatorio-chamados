@@ -464,17 +464,86 @@
     return [...(novo ? padrao : []), ...[...usados].filter((t) => !padrao.includes(t))];
   };
 
+  const botoesBrt = (ativo) => `<div class="modos sem-imprimir" style="margin:0"><button class="modo ${ativo === "GERAL" ? "ativa" : ""}" data-lin="GERAL">📊 Geral (os dois BRT)</button>${Object.entries(window.ESTACOES_BRT || {}).map(([k, x]) => `<button class="modo ${k === ativo ? "ativa" : ""}" data-lin="${k}">🚉 ${esc(x.nome)}</button>`).join("")}</div>`;
+
+  // GERAL: os dois eixos juntos, mês a mês
+  async function rBrtGeral() {
+    const LIN = window.ESTACOES_BRT || {};
+    const chaves = Object.keys(LIN);
+    const porLinha = {};
+    for (const k of chaves) porLinha[k] = (await mesesBrt(k)).lista;
+    const mapa = {};
+    chaves.forEach((k) => porLinha[k].forEach((x) => { const c = chave(x.ano, x.mes); mapa[c] = mapa[c] || { ano: x.ano, mes: x.mes, linhas: {} }; mapa[c].linhas[k] = x; }));
+    const lista = Object.values(mapa).sort((a, b) => chave(a.ano, a.mes) - chave(b.ano, b.mes));
+    let m = lista.find((x) => chave(x.ano, x.mes) === S.brtMes) || (S.sel && lista.find((x) => x.ano === S.sel.ano && x.mes === S.sel.mes)) || lista[lista.length - 1];
+    if (m) S.brtMes = chave(m.ano, m.mes);
+    const totL = (x, k) => (x.linhas[k] ? x.linhas[k].total : 0);
+    const totM = (x) => chaves.reduce((s, k) => s + totL(x, k), 0);
+    let html = `<div class="cabecalho-pag"><h2>Chamados por Estação — Geral BRT${m ? ` — ${nomeMes(m.ano, m.mes)}` : ""}</h2>${botoesBrt("GERAL")}
+      ${S.adm ? '<button class="primario sem-imprimir" id="brtIrImportar">⬆ Importar planilha / Atualizar dados</button>' : ""}
+      ${lista.length ? `<label>Mês: <select id="bMes">${[...lista].reverse().map((x) => `<option value="${chave(x.ano, x.mes)}" ${x === m ? "selected" : ""}>${nomeMes(x.ano, x.mes)}</option>`).join("")}</select></label>
+      <button class="sem-imprimir" data-rel="pdf">📄 Relatório PDF</button><button class="sem-imprimir" data-rel="xlsx">📊 Relatório Excel</button><button class="sem-imprimir" id="csvBrtG">⬇ Baixar (CSV)</button>` : ""}</div>`;
+    if (!m) { conteudo.innerHTML = html + '<div class="cartao vazio"><div class="grande">Ainda não há dados dos BRT</div></div>'; ligarBotoesBrt(); return; }
+    const mesUp = MESES[m.mes - 1].toUpperCase();
+    // tipos do mês (soma dos dois eixos)
+    const tiposSet = new Set(); chaves.forEach((k) => { const x = m.linhas[k]; if (x) tiposBrt(x.estacoes, x.fonte === "sistema").forEach((t) => tiposSet.add(t)); });
+    const tipos = [...tiposSet];
+    const porTipo = (k, t) => { const x = m.linhas[k]; return x ? Object.values(x.estacoes).reduce((s, o) => s + (o[t] || 0), 0) : 0; };
+    const total = totM(m);
+    const doAno = lista.filter((x) => x.ano === m.ano);
+    // grupos (terminal + estações) dos dois eixos
+    const grupos = [];
+    chaves.forEach((k) => { const x = m.linhas[k]; if (!x) return; BRT.grupos(k, Object.keys(x.estacoes)).forEach((g) => grupos.push({ linha: LIN[k].nome, titulo: g.titulo, n: g.nomes.length, v: g.nomes.reduce((s, n) => s + Object.values(x.estacoes[n] || {}).reduce((a, b) => a + b, 0), 0) })); });
+    html += `<div class="loc-geral">
+        <div class="loc-geral-tit">GERAL BRT — ${mesUp}/${m.ano}</div>
+        <div class="tipos-geral">${chaves.map((k) => `<div><span>${esc(LIN[k].nome)}</span><b>${fmt(totL(m, k))}</b><em>${fmtPct(pct(totL(m, k), total), 1)}${m.linhas[k] ? (m.linhas[k].fonte === "sistema" ? " · do sistema" : " · da planilha") : " · sem dados"}</em></div>`).join("")}<div class="tg-total"><span>Total dos dois BRT</span><b>${fmt(total)}</b><em>100%</em></div></div>
+        <div class="tipos-geral" style="margin-top:10px">${tipos.map((t) => { const v = chaves.reduce((s, k) => s + porTipo(k, t), 0); return `<div><span>${esc(t)}</span><b>${fmt(v)}</b><em>${fmtPct(pct(v, total), 1)}</em></div>`; }).join("")}</div>
+      </div>
+      <div class="grade g2" style="margin-top:18px">
+        <div class="cartao"><h3>Chamados por mês — ${m.ano}</h3><div class="sub">Fechados nas estações e terminais de cada eixo</div><div class="grafico"><canvas id="gBrtG"></canvas></div></div>
+        <div class="cartao"><h3>Mês a mês — ${m.ano}</h3><div class="sub">Total de cada BRT por mês</div><div id="tabBrtMes"></div></div>
+      </div>
+      <div class="grade g2" style="margin-top:18px">
+        <div class="cartao"><h3>Tipos de serviço — ${nomeMes(m.ano, m.mes)}</h3><div class="sub">Por eixo e total</div><div id="tabBrtTipo"></div></div>
+        <div class="cartao"><h3>Por terminal — ${nomeMes(m.ano, m.mes)}</h3><div class="sub">Cada terminal somado às estações do seu grupo</div><div id="tabBrtGrupo"></div></div>
+      </div><div id="brtAdm"></div>`;
+    conteudo.innerHTML = html;
+    const cores = ["#5e9e1e", "#e8890c"];
+    grafico($("#gBrtG"), { type: "bar", data: { labels: doAno.map((x) => MESES[x.mes - 1].slice(0, 3)), datasets: chaves.map((k, i) => ({ label: LIN[k].nome, data: doAno.map((x) => totL(x, k)), backgroundColor: cores[i % 2], ...barraOpts })) },
+      options: { plugins: { legend: { position: "bottom" } }, scales: { x: eixoX(), y: { beginAtZero: true } } } });
+    tabela($("#tabBrtMes"), { colunas: [{ t: "Mês", k: "n" }, ...chaves.map((k) => ({ t: LIN[k].nome, k, num: 1, fmt: (r) => fmt(r[k]) })), { t: "Total", k: "t", num: 1, fmt: (r) => `<b>${fmt(r.t)}</b>` }],
+      linhas: doAno.map((x) => Object.assign({ n: MESES[x.mes - 1], t: totM(x) }, ...chaves.map((k) => ({ [k]: totL(x, k) })))),
+      rodape: Object.assign({ n: "TOTAL", t: fmt(doAno.reduce((s, x) => s + totM(x), 0)) }, ...chaves.map((k) => ({ [k]: fmt(doAno.reduce((s, x) => s + totL(x, k), 0)) }))) });
+    tabela($("#tabBrtTipo"), { colunas: [{ t: "Tipo", k: "n" }, ...chaves.map((k) => ({ t: LIN[k].nome, k, num: 1, fmt: (r) => fmt(r[k]) })), { t: "Total", k: "t", num: 1, fmt: (r) => `<b>${fmt(r.t)}</b>` }],
+      linhas: tipos.map((t) => Object.assign({ n: t, t: chaves.reduce((s, k) => s + porTipo(k, t), 0) }, ...chaves.map((k) => ({ [k]: porTipo(k, t) })))),
+      rodape: Object.assign({ n: "TOTAL", t: fmt(total) }, ...chaves.map((k) => ({ [k]: fmt(totL(m, k)) }))) });
+    tabela($("#tabBrtGrupo"), { colunas: [{ t: "Grupo", k: "titulo", fmt: (r) => `${esc(r.titulo)}${r.n > 1 ? ` <span class="mudo">(${r.n} locais)</span>` : ""}` }, { t: "BRT", k: "linha" }, { t: "Chamados", k: "v", num: 1, fmt: (r) => fmt(r.v) }, { t: "%", k: "p", num: 1, fmt: (r) => fmtPct(r.p, 1) }],
+      linhas: grupos.map((g) => ({ ...g, p: pct(g.v, total) })), rodape: { titulo: "TOTAL", v: fmt(total), p: "100%" } });
+    const linhasCsv = doAno.map((x) => [MESES[x.mes - 1] + "/" + x.ano, ...chaves.map((k) => totL(x, k)), totM(x)]);
+    $("#csvBrtG").onclick = () => baixarCSV(`brt_geral_${m.ano}.csv`, ["Mês", ...chaves.map((k) => LIN[k].nome), "Total"], linhasCsv);
+    ligarRelatorios("brtGeral", () => ({ mes: m, nomes: chaves.map((k) => LIN[k].nome), meses: doAno.map((x) => ({ mes: x.mes, vals: chaves.map((k) => totL(x, k)) })),
+      tipos: tipos.map((t) => ({ t, vals: chaves.map((k) => porTipo(k, t)) })), grupos: grupos.map((g) => ({ t: g.titulo, linha: g.linha, v: g.v })) }));
+    $("#bMes").onchange = (e) => { S.brtMes = +e.target.value; rBrt(); };
+    ligarBotoesBrt();
+    if (S.adm) admBrt([], false);
+  }
+  function ligarBotoesBrt() {
+    document.querySelectorAll("[data-lin]").forEach((b) => (b.onclick = () => { S.brtLinha = b.dataset.lin; rBrt(); }));
+    if ($("#brtIrImportar")) $("#brtIrImportar").onclick = () => { const c = $("#brtAdm"); if (c) c.scrollIntoView({ behavior: "smooth" }); const a = $("#brtArq"); if (a) a.click(); };
+  }
+
   async function rBrt() {
     const LIN = window.ESTACOES_BRT || {};
+    if (S.brtLinha === "GERAL") return rBrtGeral();
     if (!LIN[S.brtLinha]) S.brtLinha = Object.keys(LIN)[0];
     const linha = S.brtLinha, L = LIN[linha];
     const { lista, erro } = await mesesBrt(linha);
     const tabelaFalta = erro && /rel_brt/.test(erro.message);
     let m = lista.find((x) => chave(x.ano, x.mes) === S.brtMes) || (S.sel && lista.find((x) => x.ano === S.sel.ano && x.mes === S.sel.mes)) || lista[lista.length - 1];
     if (m) S.brtMes = chave(m.ano, m.mes);
-    const botoesLinha = Object.entries(LIN).map(([k, x]) => `<button class="modo ${k === linha ? "ativa" : ""}" data-lin="${k}">🚉 ${esc(x.nome)}</button>`).join("");
+
     let html = `<div class="cabecalho-pag"><h2>Chamados por Estação — ${esc(L.nome)}${m ? ` — ${nomeMes(m.ano, m.mes)}` : ""}</h2>
-        <div class="modos sem-imprimir" style="margin:0">${botoesLinha}</div>
+        ${botoesBrt(linha)}
         ${S.adm ? '<button class="primario sem-imprimir" id="brtIrImportar">⬆ Importar planilha / Atualizar dados</button>' : ""}
         ${lista.length ? `<label>Mês: <select id="bMes">${[...lista].reverse().map((x) => `<option value="${chave(x.ano, x.mes)}" ${x === m ? "selected" : ""}>${nomeMes(x.ano, x.mes)}</option>`).join("")}</select></label>
         <button class="sem-imprimir" data-rel="pdf">📄 Relatório PDF</button><button class="sem-imprimir" data-rel="xlsx">📊 Relatório Excel</button>
@@ -531,9 +600,9 @@
 
   // ADM: importar as planilhas BRT antigas (uma aba por mês) e apagar meses importados
   async function admBrt(importados, tabelaFalta) {
-    const linha = S.brtLinha, L = window.ESTACOES_BRT[linha];
+    const linha = S.brtLinha, L = window.ESTACOES_BRT[linha], geral = !L;
     let hist = [];
-    try { hist = await DB.listarBrt(linha); } catch (e) { /* tabela ainda não criada */ }
+    if (!geral) try { hist = await DB.listarBrt(linha); } catch (e) { /* tabela ainda não criada */ }
     const porMes = {}; hist.forEach((r) => { const k = chave(r.ano, r.mes); porMes[k] = porMes[k] || { ano: r.ano, mes: r.mes, total: 0, arquivo: r.arquivo }; porMes[k].total += r.quantidade || 0; });
     const gravados = Object.values(porMes).sort((a, b) => chave(a.ano, a.mes) - chave(b.ano, b.mes));
     $("#brtAdm").innerHTML = `<div class="cartao" style="margin-top:18px"><h3>⬆ Importar planilha / Atualizar dados — BRT</h3>
@@ -543,10 +612,10 @@
       <div class="filtros"><label>Ano das abas: <input type="number" id="brtAno" value="${(S.sel && S.sel.ano) || new Date().getFullYear()}" min="2000" max="2100" style="width:100px"></label>
         <label class="soltar" style="padding:10px 16px;margin:0"><input type="file" id="brtArq" accept=".xlsx,.xlsm,.xls" class="oculto"><b>📄 Escolher planilha BRT</b></label></div>
       <div id="brtPrevia"></div>
-      <h3 style="margin-top:14px">Meses importados de planilha — ${esc(L.nome)}</h3>
+      ${geral ? '<div class="mudo" style="margin-top:10px">Para ver ou excluir os meses importados de planilha, abra o BRT Leste - Oeste ou o BRT Norte - Sul.</div></div>' : `<h3 style="margin-top:14px">Meses importados de planilha — ${esc(L.nome)}</h3>
       ${gravados.length ? `<div class="tabela-wrap"><table><thead><tr><th>Mês</th><th class="num">Chamados</th><th>Arquivo</th><th></th></tr></thead><tbody>
         ${gravados.map((g) => `<tr><td>${nomeMes(g.ano, g.mes)}</td><td class="num">${fmt(g.total)}</td><td>${esc(g.arquivo || "")}</td><td><button class="pequeno perigo" data-delbrt="${g.ano}-${g.mes}">Excluir</button></td></tr>`).join("")}</tbody></table></div>
-        <button class="pequeno perigo" id="brtDelTodos" style="margin-top:8px">Excluir todos os meses importados do ${esc(L.nome)}</button>` : '<div class="mudo">Nenhum mês importado de planilha ainda.</div>'}</div>`;
+        <button class="pequeno perigo" id="brtDelTodos" style="margin-top:8px">Excluir todos os meses importados do ${esc(L.nome)}</button>` : '<div class="mudo">Nenhum mês importado de planilha ainda.</div>'}</div>`}`;
     document.querySelectorAll("[data-delbrt]").forEach((b) => (b.onclick = async () => {
       const [a, ms] = b.dataset.delbrt.split("-").map(Number);
       if (!confirm(`Excluir os dados importados de ${nomeMes(a, ms)} do ${L.nome}?`)) return;
@@ -590,7 +659,8 @@
           const btn = $("#brtGravar"); btn.disabled = true;
           try {
             for (const x of sel) { $("#brtSt").textContent = `Gravando ${nomeMes(x.ano, x.mes)}…`; await DB.salvarBrtMes(x.ano, x.mes, r.linha, BRT.paraGravar(x, r.linha), { arquivo: f.name, usuario: S.usuario ? usuarioCurto(S.usuario.email) : "" }); }
-            S.brtLinha = r.linha; S.brtMes = chave(sel[sel.length - 1].ano, sel[sel.length - 1].mes);
+            if (!geral) S.brtLinha = r.linha;
+            S.brtMes = chave(sel[sel.length - 1].ano, sel[sel.length - 1].mes);
             await rBrt();
             const ok = document.createElement("div"); ok.className = "aviso ok"; ok.innerHTML = `✔ Gravado: ${sel.map((x) => nomeMes(x.ano, x.mes)).join(", ")} — ${esc(LN.nome)}.`;
             conteudo.prepend(ok);
