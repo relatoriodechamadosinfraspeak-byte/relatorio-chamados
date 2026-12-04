@@ -253,11 +253,14 @@
           else if (sit === "pendente") { a.pendentes++; a.abertos++; }
           else if (a === tot) tot.fora[c.estado || "—"] = (tot.fora[c.estado || "—"] || 0) + 1;
         }
-        // SLA e Tipos usam a mesma base do ABERTO (atendido + pendente); pausados ficam fora
-        if (sit !== "fora") {
-          if (conta("sla")) { if (c.sla === "Cumprido") a.sla_ok++; else if (c.sla === "Não cumprido") a.sla_not++; else a.sem_sla++; }
-          if (conta("tipos")) a.tipos[c.servico] = (a.tipos[c.servico] || 0) + 1;
+        // SLA Cumprido / Não cumprido: só chamados FECHADOS.
+        // Sem SLA: fechados + em resolução (só para conferência, não entra no %). Pausados ficam fora.
+        if (sit !== "fora" && conta("sla")) {
+          if (c.sla === "Cumprido" || c.sla === "Não cumprido") { if (sit === "atendido") c.sla === "Cumprido" ? a.sla_ok++ : a.sla_not++; }
+          else a.sem_sla++;
         }
+        // Tipos: mesma base do ABERTO (atendido + pendente); pausados ficam fora
+        if (sit !== "fora" && conta("tipos")) a.tipos[c.servico] = (a.tipos[c.servico] || 0) + 1;
       }
     }
     const ordemRegras = cfg().regras.map((r) => r.local);

@@ -772,9 +772,13 @@
     const mapa = {}; ajustes.forEach((a) => (mapa[String(a.id_chamado)] = a));
     const t = { sla_ok: 0, sla_not: 0, sem_sla: 0 };
     chamados.forEach((c) => {
+      const sit = Parser.situacao(c.estado);
+      if (sit === "fora") return;
       const a = c.id_chamado && mapa[String(c.id_chamado)];
       const s = a && c.sla === a.sla_novo ? a.sla_original : c.sla;
-      if (s === "Cumprido") t.sla_ok++; else if (s === "Não cumprido") t.sla_not++; else t.sem_sla++;
+      // Cumprido / Não cumprido só nos fechados; Sem SLA em fechados + em resolução
+      if (s === "Cumprido" || s === "Não cumprido") { if (sit === "atendido") s === "Cumprido" ? t.sla_ok++ : t.sla_not++; }
+      else t.sem_sla++;
     });
     return t;
   }
@@ -1005,7 +1009,7 @@
     catch (e) { conteudo.innerHTML = `<div class="aviso erro">${/rel_sla_ajustes|rel_eh_adm/.test(e.message) ? "As tabelas de ajuste ainda não existem no Supabase. Rode o arquivo sql/ajustes.sql no SQL Editor." : esc(e.message)}</div>`; return; }
     const chamados = (await DB.obterChamados(m.ano, m.mes)).map((c) => ({ ...c }));
     const real = slaReal(chamados, ajustes);
-    const semSla = chamados.filter((c) => c.sla === "Sem SLA");
+    const semSla = chamados.filter((c) => c.sla === "Sem SLA" && Parser.situacao(c.estado) !== "fora");
     const PRAZOS = C.PRAZOS_SLA || {};
     const temPrazos = Object.keys(PRAZOS).length > 0;
     const peloPrazo = (c) => {
