@@ -127,7 +127,7 @@
   function semDados() {
     conteudo.innerHTML = `<div class="cartao vazio"><div class="grande">Ainda não há dados</div>
       <p>Vá em <b>⬆ Importar Planilha</b> e envie o arquivo do Relatório de Chamados (.xlsx).<br>O sistema lê as abas automaticamente.</p>
-      <button class="primario" id="irImportar">Importar planilha</button></div>`;
+      <button class="primario" id="irImportar">Importar planilha</button> ${["locais", "sla", "tipos"].includes(S.aba) ? botaoQuadros().replace("primario sem-imprimir", "sem-imprimir") : ""}</div>`;
     $("#irImportar").onclick = () => trocarAba("importar");
   }
 
@@ -229,6 +229,7 @@
         <label class="sem-imprimir">Ordenar: <select id="locOrd"><option value="nome">Nome do local (A a Z)</option><option value="abertos">Mais chamados</option><option value="pct_desc">Maior % atendimento</option><option value="pct_asc">Menor % atendimento</option><option value="relatorio">Ordem do relatório</option></select></label>
         <button class="sem-imprimir" data-rel="pdf" title="Relatório no formato da planilha mensal">📄 Relatório PDF</button><button class="sem-imprimir" data-rel="xlsx" title="Relatório no formato da planilha mensal">📊 Relatório Excel</button>
         <button class="sem-imprimir" id="csvLocais">⬇ Baixar resumo (CSV)</button>
+        ${botaoQuadros()}
         ${temChamados ? `<button class="sem-imprimir primario" id="csvChamAbertos">⬇ Baixar os ${fmt(tot.abertos)} chamados</button>` : ""}</div>
       <div class="loc-geral">
         <div class="loc-geral-tit">GERAL — ${nomeMesUp}/${m.ano}</div>
@@ -339,7 +340,8 @@
       ["%(Atendida)", `<span class="selo ${p == null ? "neutro" : ok ? "bom" : "ruim"}">${fmtPct(p, 2)}</span>`, "loc-pct"]], p == null ? "" : barraMeta(p, META_SLA)); };
     conteudo.innerHTML = `<div class="cabecalho-pag"><h2>SLA — ${nomeMes(m.ano, m.mes)}</h2>
         <div class="modos sem-imprimir" style="margin:0"><button class="modo ${S.slaCartoes === false ? "" : "ativa"}" id="slaVerCart">▦ Mostrar cartões</button><button class="modo ${S.slaCartoes === false ? "ativa" : ""}" id="slaOcCart">Ocultar cartões</button></div>
-        <button class="sem-imprimir" data-rel="pdf" title="Relatório no formato da planilha mensal">📄 Relatório PDF</button><button class="sem-imprimir" data-rel="xlsx" title="Relatório no formato da planilha mensal">📊 Relatório Excel</button></div>
+        <button class="sem-imprimir" data-rel="pdf" title="Relatório no formato da planilha mensal">📄 Relatório PDF</button><button class="sem-imprimir" data-rel="xlsx" title="Relatório no formato da planilha mensal">📊 Relatório Excel</button>
+        ${botaoQuadros()}</div>
       <div class="loc-geral">
         <div class="loc-geral-tit">SLA GERAL — ${mesUp}/${m.ano}</div>
         <div class="loc-geral-nums cinco">
@@ -405,6 +407,7 @@
     conteudo.innerHTML = `<div class="cabecalho-pag"><h2>Tipos de Serviço — ${nomeMes(m.ano, m.mes)}</h2>
         <div class="modos sem-imprimir" style="margin:0"><button class="modo ${S.tipCartoes === false ? "" : "ativa"}" id="tipVerCart">▦ Mostrar cartões</button><button class="modo ${S.tipCartoes === false ? "ativa" : ""}" id="tipOcCart">Ocultar cartões</button></div>
         <button class="sem-imprimir" data-rel="pdf" title="Relatório no formato da planilha mensal">📄 Relatório PDF</button><button class="sem-imprimir" data-rel="xlsx" title="Relatório no formato da planilha mensal">📊 Relatório Excel</button>
+        ${botaoQuadros()}
         <button class="sem-imprimir" id="csvTipos">⬇ Baixar (CSV)</button></div>
       <div class="loc-geral">
         <div class="loc-geral-tit">TIPOS DE SERVIÇO — GERAL — ${mesUp}/${m.ano}</div>
@@ -433,6 +436,91 @@
     });
     $("#csvTipos").onclick = () => baixarCSV(`tipos_servico_${m.ano}-${String(m.mes).padStart(2, "0")}.csv`, ["Local", ...ordT, "Total"],
       locais.map((l) => [l.local, ...ordT.map((t) => (l.tipos || {})[t] || 0), Object.values(l.tipos || {}).reduce((s, v) => s + v, 0)]));
+  }
+
+  /* =================== IMPORTAR RELATÓRIOS EM QUADROS (Índice, SLA, Tipos) =================== */
+  const botaoQuadros = () => (S.adm ? '<button class="primario sem-imprimir" data-qimp="1">⬆ Importar planilha / Atualizar dados</button>' : "");
+  document.addEventListener("click", (e) => { if (e.target.closest && e.target.closest("[data-qimp]")) abrirQuadros(); });
+  const NOME_REL = { indice: "Índice de Atendimento (Chamados por Local)", sla: "SLA", tipos: "Tipos de Serviço" };
+
+  function abrirQuadros() {
+    const fundo = document.createElement("div");
+    fundo.className = "fundo-modal";
+    fundo.innerHTML = `<div class="modal"><button class="fechar" id="qFechar">✕ Fechar</button>
+      <h3 style="margin-top:0">⬆ Importar planilha / Atualizar dados</h3>
+      <div class="sub">Envie as planilhas mensais prontas — <b>Índice de Atendimento</b> (Chamados por Local / Gestão a Vista), <b>SLA</b> e <b>Tipos de Serviço</b>. Pode escolher várias de uma vez, de meses diferentes.
+      O sistema reconhece qual é cada uma e o mês (pelo nome do arquivo, ex.: "02-2026", ou pelos quadros). Ao gravar, os números do mês <b>são atualizados</b>; o que a planilha não traz continua como estava.</div>
+      <label class="soltar" style="padding:12px 16px;margin:12px 0"><input type="file" id="qArq" accept=".xlsx,.xlsm,.xls" multiple class="oculto"><b>📄 Escolher planilhas</b></label>
+      <div id="qPrev"></div></div>`;
+    document.body.appendChild(fundo);
+    const fechar = () => fundo.remove();
+    $("#qFechar").onclick = fechar;
+    fundo.onclick = (e) => { if (e.target === fundo) fechar(); };
+    $("#qArq").click();
+    $("#qArq").onchange = async (e) => {
+      const arqs = [...e.target.files]; if (!arqs.length) return;
+      const prev = $("#qPrev"); prev.innerHTML = '<div class="mudo">Lendo…</div>';
+      const lidos = [];
+      for (const f of arqs) {
+        try { const r = Quadros.ler(await lerArquivo(f), f.name); lidos.push(r ? { ...r, arquivo: f.name } : { arquivo: f.name, erro: "Não reconheci quadros de Índice, SLA ou Tipos nesta planilha." }); }
+        catch (err) { lidos.push({ arquivo: f.name, erro: err.message }); }
+      }
+      const anoPadrao = (S.sel && S.sel.ano) || new Date().getFullYear();
+      const existe = (a, ms) => S.meses.find((x) => x.ano === a && x.mes === ms);
+      const sit = (x) => {
+        const ex = existe(x.ano || anoPadrao, x.mes);
+        if (ex && ex.origem === "dados") return { txt: "este mês tem a planilha de chamados gravada — os números vêm dos chamados (para mudar, use ⬆ Importar Planilha)", cls: "ruim", bloq: true };
+        if (ex) return { txt: "atualiza o mês já gravado", cls: "bom" };
+        return { txt: "mês novo", cls: "bom" };
+      };
+      const totalLido = (x) => x.tipo === "indice" ? x.totais.abertos : x.tipo === "sla" ? x.totais.sla_ok + x.totais.sla_not : x.totais.tipos;
+      const totalPlan = (x) => { const c = x.consolidado; if (!c) return null;
+        if (x.tipo === "indice") return c.campos.abertos ?? null;
+        if (x.tipo === "sla") { const ok = c.campos.sla_ok ?? c.outros["SLA Cumprido"], no = c.campos.sla_not ?? c.outros["SLA Não Cumprido"]; return ok != null && no != null ? ok + no : null; }
+        const v = Object.values(c.tipos); return v.length ? v.reduce((a, b) => a + b, 0) : null; };
+      const desc = (x) => x.tipo === "indice" ? `Aberto ${fmt(x.totais.abertos)} · Atendido ${fmt(x.totais.atendidos)} · Pendente ${fmt(x.totais.pendentes)}`
+        : x.tipo === "sla" ? `SLA OK ${fmt(x.totais.sla_ok)} · SLA NOT ${fmt(x.totais.sla_not)} · ${fmtPct(pct(x.totais.sla_ok, x.totais.sla_ok + x.totais.sla_not), 2)}` : `${fmt(x.totais.tipos)} chamados nos tipos`;
+      prev.innerHTML = `<div class="tabela-wrap"><table><thead><tr><th></th><th>Arquivo</th><th>Relatório</th><th>Mês</th><th>Ano</th><th class="num">Locais</th><th>Números lidos</th><th>Situação</th></tr></thead><tbody>
+        ${lidos.map((x, i) => {
+          if (x.erro) return `<tr><td></td><td>${esc(x.arquivo)}</td><td colspan="6"><span class="desce">${esc(x.erro)}</span></td></tr>`;
+          const s = sit(x), tp = totalPlan(x), tl = totalLido(x);
+          return `<tr><td><input type="checkbox" data-qi="${i}" ${s.bloq || !x.mes ? "" : "checked"} ${s.bloq ? "disabled" : ""}></td><td>${esc(x.arquivo)}</td><td><b>${NOME_REL[x.tipo]}</b></td>
+            <td><select data-qm="${i}"><option value="">—</option>${MESES.map((n, j) => `<option value="${j + 1}" ${j + 1 === x.mes ? "selected" : ""}>${n}</option>`).join("")}</select></td>
+            <td><input type="number" data-qa="${i}" value="${x.ano || anoPadrao}" style="width:80px"></td><td class="num">${Object.keys(x.locais).length}</td>
+            <td>${desc(x)}${tp != null && tp !== tl ? `<br><span class="mudo">⚠ o quadro CONSOLIDADO da planilha diz ${fmt(tp)} — o sistema usa a soma dos locais (${fmt(tl)})</span>` : ""}</td>
+            <td><span class="selo ${s.cls}">${esc(s.txt)}</span></td></tr>`; }).join("")}</tbody></table></div>
+        <button class="primario" id="qGravar" style="margin-top:10px">Gravar planilhas marcadas</button> <span id="qSt" class="mudo"></span>`;
+      $("#qGravar").onclick = async () => {
+        const sel = [...document.querySelectorAll("[data-qi]:checked")].map((c) => { const i = +c.dataset.qi; return { ...lidos[i], mes: +$(`[data-qm="${i}"]`).value, ano: +$(`[data-qa="${i}"]`).value }; });
+        if (!sel.length) return alert("Marque pelo menos uma planilha.");
+        if (sel.some((x) => !x.mes || !x.ano)) return alert("Escolha o mês e o ano de todas as planilhas marcadas.");
+        const porMes = {}; sel.forEach((x) => (porMes[chave(x.ano, x.mes)] = porMes[chave(x.ano, x.mes)] || []).push(x));
+        for (const lst of Object.values(porMes)) {
+          const tiposRep = lst.map((x) => x.tipo).filter((t, i, a) => a.indexOf(t) !== i);
+          if (tiposRep.length) return alert(`Há duas planilhas de ${NOME_REL[tiposRep[0]]} para ${nomeMes(lst[0].ano, lst[0].mes)}. Desmarque uma.`);
+          const ex = existe(lst[0].ano, lst[0].mes);
+          if (ex && ex.origem === "dados") return alert(`${nomeMes(lst[0].ano, lst[0].mes)} tem a planilha de chamados gravada. Para mudar, use ⬆ Importar Planilha.`);
+        }
+        const btn = $("#qGravar"); btn.disabled = true;
+        try {
+          for (const lst of Object.values(porMes)) {
+            const { ano, mes } = lst[0];
+            $("#qSt").textContent = `Gravando ${nomeMes(ano, mes)}…`;
+            const existentes = existe(ano, mes) ? await DB.obterLocais(ano, mes) : [];
+            const m = Quadros.mesclar(existentes, lst);
+            await DB.salvarMes({ ano, mes, origem: "resumo", totais: m.totais, grupos: m.grupos }, { arquivo: lst.map((x) => x.arquivo).join(" + "), usuario: S.usuario ? usuarioCurto(S.usuario.email) : "" });
+          }
+          const ult = sel[sel.length - 1];
+          S.sel = { ano: ult.ano, mes: ult.mes };
+          await carregar();
+          fechar();
+          await trocarAba(S.aba || "locais");
+          const ok = document.createElement("div"); ok.className = "aviso ok";
+          ok.innerHTML = `✔ Atualizado: ${Object.values(porMes).map((l) => `${nomeMes(l[0].ano, l[0].mes)} (${l.map((x) => NOME_REL[x.tipo].split(" (")[0]).join(", ")})`).join(" · ")}.`;
+          conteudo.prepend(ok);
+        } catch (err) { console.error(err); btn.disabled = false; $("#qSt").innerHTML = `<span class="desce">Erro: ${esc(err.message)}</span>`; }
+      };
+    };
   }
 
   /* =================== CHAMADOS POR ESTAÇÃO BRT =================== */
