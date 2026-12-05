@@ -687,7 +687,7 @@
         <div class="qe-tit">TOTAL ESTOQUE${geral && ultSaldo ? ` <span style="font-weight:400;font-size:13px">(saldo de ${nomeMes(ultSaldo.ano, ultSaldo.mes)})</span>` : ""}</div>
         <div class="qe-val qe-um"><div>${falta(T)}</div></div>
       </div>
-      ${!geral ? `<div class="mudo" style="text-align:center;margin:-6px 0 14px">${["entrada", "saida", "saldo"].map((t) => m.t[t] ? `${NOME_EST[t]}: ${fmt(m.t[t].n_itens)} itens · qtd ${fmt(+m.t[t].quantidade)}${m.t[t].arquivo ? ` · <i>${esc(m.t[t].arquivo)}</i>` : ""}` : `${NOME_EST[t]}: não enviado`).join("<br>")}</div>` : ""}
+      ${!geral ? `<div class="mudo" style="text-align:center;margin:-6px 0 14px">${["entrada", "saida", "saldo"].map((t) => m.t[t] ? `${NOME_EST[t]}: ${m.t[t].n_itens ? `${fmt(m.t[t].n_itens)} itens · qtd ${fmt(+m.t[t].quantidade)}` : "valor do quadro-resumo (sem lista de itens)"}${m.t[t].arquivo ? ` · <i>${esc(m.t[t].arquivo)}</i>` : ""}` : `${NOME_EST[t]}: não enviado`).join("<br>")}</div>` : ""}
       <div class="grade g2">
         <div class="cartao"><h3>Entrada x Saída — ${ano}</h3><div class="sub">Valor por mês (R$)</div><div class="grafico"><canvas id="gEst"></canvas></div></div>
         <div class="cartao"><h3>Saldo em estoque — ${ano}</h3><div class="sub">Valor do estoque no fim de cada mês (R$)</div><div class="grafico"><canvas id="gSaldo"></canvas></div></div>
@@ -729,6 +729,7 @@
         const porCod = {};
         its.forEach(([c, d, q, val]) => { const k = c || d; const g = (porCod[k] = porCod[k] || { c, d, q: 0, v: 0, n: 0 }); g.q += +q || 0; g.v += +val || 0; g.n++; });
         const linhas = Object.values(porCod).sort((a, b) => b.v - a.v);
+        if (!its.length) { $("#tabEstItens").innerHTML = '<div class="mudo">Este mês foi enviado pelo quadro-resumo (só os valores totais), sem a lista de itens.</div>'; return; }
         tabela($("#tabEstItens"), { colunas: [{ t: "Código", k: "c" }, { t: "Descrição", k: "d" }, { t: t === "saldo" ? "Saldo" : "Quantidade", k: "q", num: 1, fmt: (r) => fmt(Math.round(r.q * 100) / 100) }, { t: "Valor", k: "v", num: 1, fmt: (r) => fmtR(r.v) }],
           linhas: linhas.slice(0, 30), rodape: { c: `${linhas.length} produtos`, d: linhas.length > 30 ? "(mostrando os 30 maiores)" : "", q: fmt(Math.round(linhas.reduce((s2, r) => s2 + r.q, 0) * 100) / 100), v: fmtR(linhas.reduce((s2, r) => s2 + r.v, 0)) } });
         $("#estCsv").onclick = () => baixarCSV(`estoque_${t}_${m.ano}-${String(m.mes).padStart(2, "0")}.csv`, ["Código", "Descrição", t === "saldo" ? "Saldo em estoque" : "Quantidade", "Valor", "Data"], its);
@@ -745,8 +746,9 @@
     fundo.innerHTML = `<div class="modal"><button class="fechar" id="eFechar">✕ Fechar</button>
       <h3 style="margin-top:0">⬆ Importar planilha / Atualizar dados — Estoque CIMI</h3>
       <div class="sub">Envie as planilhas do mês: <b>1 - Entrada</b> (Itens de Notas Fiscais), <b>2 - Saída</b> (Itens de Movimentação Interna) e <b>3 - Saldo em Estoque</b>. Pode escolher as três de uma vez.
+      Para os <b>meses já fechados</b>, pode enviar só o <b>quadro CIMI</b> (ENTRADA / SAÍDA / TOTAL ESTOQUE) em <b>PDF</b> ou planilha — o sistema grava os três valores do mês, sem a lista de itens.
       Tudo o que vier na planilha entra na soma. Ao gravar, a planilha daquele tipo e mês <b>substitui</b> a que já estava gravada.</div>
-      <label class="soltar" style="padding:12px 16px;margin:12px 0"><input type="file" id="eArq" accept=".xlsx,.xlsm,.xls,.csv" multiple class="oculto"><b>📄 Escolher planilhas</b></label>
+      <label class="soltar" style="padding:12px 16px;margin:12px 0"><input type="file" id="eArq" accept=".xlsx,.xlsm,.xls,.csv,.pdf" multiple class="oculto"><b>📄 Escolher planilhas</b></label>
       <div id="ePrev"></div></div>`;
     document.body.appendChild(fundo);
     const fechar = () => fundo.remove();
@@ -758,7 +760,17 @@
       const prev = $("#ePrev"); prev.innerHTML = '<div class="mudo">Lendo…</div>';
       const lidos = [];
       for (const f of arqs) {
-        try { const r = Estoque.ler(await lerArquivo(f), f.name); lidos.push(r ? { ...r, arquivo: f.name } : { arquivo: f.name, erro: "Não reconheci as colunas de Entrada, Saída ou Saldo em Estoque nesta planilha." }); }
+        try {
+          const abas = /\.pdf$/i.test(f.name) ? await Quadros.abasDoPdf(f) : await lerArquivo(f);
+          const r = Estoque.ler(abas, f.name);
+          if (r) lidos.push({ ...r, arquivo: f.name });
+          else {
+            // quadro-resumo do mês (PDF ou planilha): ENTRADA / SAÍDA / TOTAL ESTOQUE
+            const res = Estoque.lerResumo(abas, f.name);
+            if (res) res.forEach((x) => lidos.push({ ...x, arquivo: f.name }));
+            else lidos.push({ arquivo: f.name, erro: "Não reconheci as colunas de Entrada, Saída ou Saldo, nem o quadro CIMI (ENTRADA / SAIDA / TOTAL ESTOQUE)." });
+          }
+        }
         catch (err) { lidos.push({ arquivo: f.name, erro: err.message }); }
       }
       // planilha de saldo não tem data: usa o mês das outras do mesmo envio (ou o mês aberto na tela)
@@ -770,7 +782,7 @@
         ${lidos.map((x, i) => x.erro ? `<tr><td></td><td>${esc(x.arquivo)}</td><td colspan="6"><span class="desce">${esc(x.erro)}</span></td></tr>`
           : `<tr><td><input type="checkbox" data-ei="${i}" checked></td><td>${esc(x.arquivo)}</td><td><b>${NOME_EST[x.tipo]}</b></td>
             <td><select data-em="${i}">${MESES.map((n, j) => `<option value="${j + 1}" ${j + 1 === x.mes ? "selected" : ""}>${n}</option>`).join("")}</select>${x.tipo === "saldo" || !x.mesDaData ? '<br><span class="mudo">confira o mês</span>' : ""}</td>
-            <td><input type="number" data-ea="${i}" value="${x.ano}" style="width:80px"></td><td class="num">${fmt(x.itens.length)}</td><td class="num"><b>${fmtR(x.valor)}</b></td>
+            <td><input type="number" data-ea="${i}" value="${x.ano}" style="width:80px"></td><td class="num">${x.resumo ? '<span class="mudo">quadro</span>' : fmt(x.itens.length)}</td><td class="num"><b>${fmtR(x.valor)}</b></td>
             <td>${(() => { const j = ja.find((r) => r.ano === x.ano && r.mes === x.mes && r.tipo === x.tipo); return j ? `<span class="selo bom">atualiza (${fmtR(+j.valor)} → ${fmtR(x.valor)})</span>` : '<span class="selo bom">novo</span>'; })()}</td></tr>`).join("")}</tbody></table></div>
         <button class="primario" id="eGravar" style="margin-top:10px">Gravar planilhas marcadas</button> <span id="eSt" class="mudo"></span>`;
       $("#eGravar").onclick = async () => {

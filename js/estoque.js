@@ -81,5 +81,30 @@
     return null;
   }
 
-  window.Estoque = { ler };
+  /* ---------- quadro-resumo (PDF ou planilha) "CIMI - Janeiro/2026 | ENTRADA | SAIDA | TOTAL ESTOQUE" ----------
+     Usado nos meses já fechados: grava só os três valores, sem a lista de itens. */
+  // aceita 128.737,35 (Brasil), 128,737.35 e 128737,35 — o último separador é o dos centavos
+  const DINHEIRO = /-?\d{1,3}(?:[.,]\d{3})+[.,]\d{2}(?!\d)|-?\d+[.,]\d{2}(?!\d)/g;
+  const valorBR = (t) => { t = String(t).trim(); const dec = t.slice(-3, -2); t = t.slice(0, -3).replace(/[.,]/g, "") + "." + t.slice(-2); return Math.abs(Number(t)) || 0; };
+  function lerResumo(abas, nomeArquivo) {
+    const linhas = [];
+    Object.values(abas).forEach((a) => (a.grid || []).forEach((row) => linhas.push((row || []).filter((v) => v != null && String(v).trim() !== "").map((v) => (typeof v === "number" ? v.toFixed(2).replace(".", ",") : String(v))).join(" "))));
+    const texto = linhas.join("\n");
+    const T = N(texto);
+    if (!/ENTRADA/.test(T) || !/SAIDA/.test(T) || !/TOTAL ESTOQUE/.test(T)) return null;
+    const iTot = linhas.findIndex((l) => /TOTAL ESTOQUE/.test(N(l)));
+    const iEnt = linhas.findIndex((l) => /ENTRADA/.test(N(l)));
+    const antes = linhas.slice(iEnt + 1, iTot).join(" ").match(DINHEIRO) || [];
+    const depois = linhas.slice(iTot).join(" ").match(DINHEIRO) || [];
+    if (antes.length < 2 || !depois.length) return null;
+    // mês: "CIMI - Janeiro/2026" no título, senão o nome do arquivo
+    let mes = null, ano = null;
+    const tit = T.match(/(JANEIRO|FEVEREIRO|MARCO|ABRIL|MAIO|JUNHO|JULHO|AGOSTO|SETEMBRO|OUTUBRO|NOVEMBRO|DEZEMBRO)\s*(20\d\d)/);
+    if (tit) { mes = MESES.indexOf(tit[1]) + 1; ano = +tit[2]; }
+    else { const d = mesDoNome(nomeArquivo || ""); mes = d.mes; ano = d.ano; }
+    const reg = (tipo, valor) => ({ tipo, ano, mes, itens: [], valor: Math.round(valor * 100) / 100, quantidade: 0, mesDaData: !!tit, resumo: true });
+    return [reg("entrada", valorBR(antes[0])), reg("saida", valorBR(antes[1])), reg("saldo", valorBR(depois[0]))];
+  }
+
+  window.Estoque = { ler, lerResumo };
 })();
