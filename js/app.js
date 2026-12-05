@@ -262,6 +262,13 @@
     }
     trocarAba(S.aba);
   });
+  // de onde vieram os números do mês (meses sem a lista de chamados)
+  function mostrarFonte(m) {
+    if (m.geral || m.origem === "dados" || !m.arquivo) return;
+    const ref = conteudo.querySelector(".loc-geral"); if (!ref) return;
+    const quando = m.atualizado_em ? new Date(m.atualizado_em).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "";
+    ref.insertAdjacentHTML("beforebegin", `<div class="aviso info sem-imprimir">📄 Números de ${nomeMes(m.ano, m.mes)} gravados a partir de: <b>${esc(m.arquivo)}</b>${m.atualizado_por ? ` — por ${esc(m.atualizado_por)}` : ""}${quando ? ` em ${quando}` : ""}.</div>`);
+  }
   // quadro "Mês a mês" mostrado na visão Geral do ano
   async function quadroMesAMes(m, tipo, tipos) {
     const linhas = [];
@@ -381,6 +388,7 @@
     };
     ligarRelatorios("locais", async () => ({ mes: m, locais: await locaisDe(m.ano, m.mes) }));
     if (m.geral) await quadroMesAMes(m, "locais");
+    mostrarFonte(m);
     $("#csvLocais").onclick = () => baixarCSV(`chamados_por_local_${sufixoArq(m)}.csv`,
       ["Local", "Aberto", "Atendido", "Pendente", "Porcentagem (Atendido ÷ Aberto)"],
       [...ordenar().map((l) => [l.local, l.abertos, l.atendidos, l.pendentes, fmtPct(pctAtend(l), 2)]), ["TOTAL GERAL", tot.abertos, tot.atendidos, tot.pendentes, fmtPct(pctAtend(tot), 2)]]);
@@ -454,6 +462,7 @@
       </div>`;
     ligarRelatorios("sla", async () => ({ mes: m, locais: await locaisDe(m.ano, m.mes) }));
     if (m.geral) await quadroMesAMes(m, "sla");
+    mostrarFonte(m);
     $("#slaVerCart").onclick = () => { S.slaCartoes = true; $("#slaCartoes").classList.remove("oculto"); $("#slaVerCart").classList.add("ativa"); $("#slaOcCart").classList.remove("ativa"); };
     $("#slaOcCart").onclick = () => { S.slaCartoes = false; $("#slaCartoes").classList.add("oculto"); $("#slaOcCart").classList.add("ativa"); $("#slaVerCart").classList.remove("ativa"); };
     grafico($("#gSlaLoc"), { type: "bar", data: { labels: ord.map((l) => l.local), datasets: [{ label: "% SLA", data: ord.map((l) => +pctSla(l).toFixed(2)), backgroundColor: ord.map((l) => (pctSla(l) >= META_SLA ? COR_ATEND : COR_RUIM)), ...barraOpts }] },
@@ -506,6 +515,7 @@
       <div class="cartao" style="margin-top:18px"><h3>Tipos de serviço por local</h3><div class="sub">Quanto mais escura a célula, mais chamados</div><div id="matriz"></div></div>`;
     ligarRelatorios("tipos", async () => ({ mes: m, locais: await locaisDe(m.ano, m.mes), tipos: ordemFixa }));
     if (m.geral) await quadroMesAMes(m, "tipos", ordemFixa);
+    mostrarFonte(m);
     $("#tipVerCart").onclick = () => { S.tipCartoes = true; $("#tipCartoes").classList.remove("oculto"); $("#tipVerCart").classList.add("ativa"); $("#tipOcCart").classList.remove("ativa"); };
     $("#tipOcCart").onclick = () => { S.tipCartoes = false; $("#tipCartoes").classList.add("oculto"); $("#tipOcCart").classList.add("ativa"); $("#tipVerCart").classList.remove("ativa"); };
     grafico($("#gT"), { type: "bar", data: { labels: ordT, datasets: [{ label: "Chamados", data: ordT.map((t) => m.tipos[t] || 0), backgroundColor: COR_ATEND, ...barraOpts }] },
@@ -534,9 +544,9 @@
     fundo.className = "fundo-modal";
     fundo.innerHTML = `<div class="modal"><button class="fechar" id="qFechar">✕ Fechar</button>
       <h3 style="margin-top:0">⬆ Importar planilha / Atualizar dados</h3>
-      <div class="sub">Envie as planilhas mensais prontas — <b>Índice de Atendimento</b> (Chamados por Local / Gestão a Vista), <b>SLA</b> e <b>Tipos de Serviço</b>. Pode escolher várias de uma vez, de meses diferentes.
+      <div class="sub">Envie as planilhas mensais prontas, em <b>Excel ou PDF</b> — <b>Índice de Atendimento</b> (Chamados por Local / Gestão a Vista), <b>SLA</b> e <b>Tipos de Serviço</b>. Pode escolher várias de uma vez, de meses diferentes.
       O sistema reconhece qual é cada uma e o mês (pelo nome do arquivo, ex.: "02-2026", ou pelos quadros). Ao gravar, os números do mês <b>são atualizados</b>; o que a planilha não traz continua como estava.</div>
-      <label class="soltar" style="padding:12px 16px;margin:12px 0"><input type="file" id="qArq" accept=".xlsx,.xlsm,.xls" multiple class="oculto"><b>📄 Escolher planilhas</b></label>
+      <label class="soltar" style="padding:12px 16px;margin:12px 0"><input type="file" id="qArq" accept=".xlsx,.xlsm,.xls,.pdf" multiple class="oculto"><b>📄 Escolher planilhas</b></label>
       <div id="qPrev"></div></div>`;
     document.body.appendChild(fundo);
     const fechar = () => fundo.remove();
@@ -548,7 +558,7 @@
       const prev = $("#qPrev"); prev.innerHTML = '<div class="mudo">Lendo…</div>';
       const lidos = [];
       for (const f of arqs) {
-        try { const r = Quadros.ler(await lerArquivo(f), f.name); lidos.push(r ? { ...r, arquivo: f.name } : { arquivo: f.name, erro: "Não reconheci quadros de Índice, SLA ou Tipos nesta planilha." }); }
+        try { const abas = /\.pdf$/i.test(f.name) ? await Quadros.abasDoPdf(f) : await lerArquivo(f); const r = Quadros.ler(abas, f.name); lidos.push(r ? { ...r, arquivo: f.name } : { arquivo: f.name, erro: "Não reconheci quadros de Índice, SLA ou Tipos nesta planilha." }); }
         catch (err) { lidos.push({ arquivo: f.name, erro: err.message }); }
       }
       const anoPadrao = (S.sel && S.sel.ano) || new Date().getFullYear();
@@ -594,7 +604,11 @@
             $("#qSt").textContent = `Gravando ${nomeMes(ano, mes)}…`;
             const existentes = existe(ano, mes) ? await DB.obterLocais(ano, mes) : [];
             const m = Quadros.mesclar(existentes, lst);
-            await DB.salvarMes({ ano, mes, origem: "resumo", totais: m.totais, grupos: m.grupos }, { arquivo: lst.map((x) => x.arquivo).join(" + "), usuario: S.usuario ? usuarioCurto(S.usuario.email) : "" });
+            // guarda o nome de todos os arquivos que já alimentaram o mês (o que veio de cada um)
+            const ant = (existe(ano, mes) || {}).arquivo || "";
+            const novos = lst.map((x) => `${x.arquivo} [${NOME_REL[x.tipo].split(" (")[0]}]`);
+            const partes = [...ant.split(" + ").filter((a) => a && !novos.some((n) => n.split(" [")[0] === a.split(" [")[0])), ...novos];
+            await DB.salvarMes({ ano, mes, origem: "resumo", totais: m.totais, grupos: m.grupos }, { arquivo: partes.join(" + "), usuario: S.usuario ? usuarioCurto(S.usuario.email) : "" });
           }
           const ult = sel[sel.length - 1];
           S.sel = { ano: ult.ano, mes: ult.mes };

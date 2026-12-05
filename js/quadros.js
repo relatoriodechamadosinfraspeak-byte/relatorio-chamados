@@ -11,7 +11,12 @@
   const MESES = ["JANEIRO", "FEVEREIRO", "MARCO", "ABRIL", "MAIO", "JUNHO", "JULHO", "AGOSTO", "SETEMBRO", "OUTUBRO", "NOVEMBRO", "DEZEMBRO"];
   const N = (v) => String(v == null ? "" : v).normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/\s+/g, " ").trim();
   const mesDe = (v) => MESES.indexOf(N(v).replace(/[^A-Z]/g, ""));
-  const num = (v) => { const n = typeof v === "number" ? v : Number(String(v).replace(",", ".")); return isFinite(n) ? n : 0; };
+  const num = (v) => {
+    if (typeof v === "number") return v;
+    let t = String(v == null ? "" : v).trim().replace(/%$/, "");
+    if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, ""); // 1.268
+    const n = Number(t.replace(",", ".")); return isFinite(n) ? n : 0;
+  };
 
   function tipoRotulo(rot) {
     const t = N(rot);
@@ -113,5 +118,74 @@
     return { grupos: lista, totais };
   }
 
-  window.Quadros = { ler, mesclar, mesDoArquivo };
+  /* ---------- PDF: lê o texto da página e remonta linhas e células ---------- */
+  const URL_PDFJS = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.min.mjs";
+  const URL_PDFJS_WORKER = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/pdf.worker.min.mjs";
+  let pdfjsProm = null;
+  function carregarPdfjs() {
+    if (!pdfjsProm) pdfjsProm = import(URL_PDFJS).then((m) => { m.GlobalWorkerOptions.workerSrc = URL_PDFJS_WORKER; return m; })
+      .catch((e) => { pdfjsProm = null; throw new Error("Não foi possível carregar o leitor de PDF. Verifique a internet e tente de novo."); });
+    return pdfjsProm;
+  }
+  // itens de texto → linhas (mesma altura) → células (palavras próximas viram uma célula só)
+  function gradeDoTexto(itens) {
+    const its = itens.filter((i) => i.s && i.s.trim()).sort((a, b) => b.y - a.y || a.x - b.x);
+    const linhas = [];
+    its.forEach((i) => {
+      const tol = Math.max(1.5, i.h * 0.4);
+      let ln = linhas.find((l) => Math.abs(l.y - i.y) <= tol);
+      if (!ln) { ln = { y: i.y, itens: [] }; linhas.push(ln); }
+      ln.itens.push(i);
+    });
+    linhas.sort((a, b) => b.y - a.y);
+    const valor = (s) => { const t = s.trim(); return /^\d{1,3}(\.\d{3})*$/.test(t) ? +t.replace(/\./g, "") : t; };
+    const celulas = linhas.map((l) => {
+      const cel = [];
+      l.itens.sort((a, b) => a.x - b.x).forEach((i) => {
+        const ult = cel[cel.length - 1];
+        if (ult && i.x - ult.fim < Math.max(2, i.h * 0.6)) { ult.s += (i.x - ult.fim > 0.5 ? " " : "") + i.s.trim(); ult.fim = i.x + i.w; }
+        else cel.push({ s: i.s.trim(), ini: i.x, fim: i.x + i.w });
+      });
+      return cel;
+    });
+    // colunas: o mês de cada cabeçalho (NOME | MÊS) marca a coluna dos números de um quadro;
+    // o texto à esquerda dela é o rótulo. Assim um rótulo apagado não "empurra" os números.
+    const ancoras = [];
+    celulas.forEach((cel) => cel.forEach((c, k) => {
+      if (k > 0 && mesDe(c.s) >= 0 && mesDe(cel[k - 1].s) < 0) { const x = (c.ini + c.fim) / 2; if (!ancoras.some((a) => Math.abs(a - x) < 15)) ancoras.push(x); }
+    }));
+    if (!ancoras.length) return celulas.map((cel) => cel.map((c) => valor(c.s)));
+    ancoras.sort((a, b) => a - b);
+    return celulas.map((cel) => {
+      const row = [];
+      const por = (i, v) => { if (row[i] == null) row[i] = v; else row[i] = String(row[i]) + " " + v; };
+      cel.forEach((c) => {
+        const v = valor(c.s), centro = (c.ini + c.fim) / 2;
+        const ehValor = typeof v === "number" || /^[\d.,]+%?$/.test(c.s) || mesDe(c.s) >= 0;
+        if (ehValor) {
+          let best = 0; ancoras.forEach((a, i) => { if (Math.abs(a - centro) < Math.abs(ancoras[best] - centro)) best = i; });
+          por(2 * best + 1, v);
+        } else {
+          let i = ancoras.findIndex((a) => a > c.fim);
+          if (i < 0) i = ancoras.length - 1;
+          por(2 * i, v);
+        }
+      });
+      for (let i = 0; i < row.length; i++) if (row[i] === undefined) row[i] = null;
+      return row;
+    });
+  }
+  async function abasDoPdf(file) {
+    const pdfjs = await carregarPdfjs();
+    const doc = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+    const abas = {};
+    for (let p = 1; p <= doc.numPages; p++) {
+      const tc = await (await doc.getPage(p)).getTextContent();
+      const itens = tc.items.map((i) => ({ s: i.str, x: i.transform[4], y: i.transform[5], w: i.width, h: Math.abs(i.transform[3]) || i.height || 8 }));
+      abas["Página " + p] = { grid: gradeDoTexto(itens), formulas: 0 };
+    }
+    return abas;
+  }
+
+  window.Quadros = { ler, mesclar, mesDoArquivo, abasDoPdf, gradeDoTexto };
 })();
