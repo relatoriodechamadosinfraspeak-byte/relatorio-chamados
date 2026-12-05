@@ -91,8 +91,8 @@
     Object.values(abas).forEach((a) => (a.grid || []).forEach((row) => linhas.push((row || []).filter((v) => v != null && String(v).trim() !== "").map((v) => (typeof v === "number" ? v.toFixed(2).replace(".", ",") : String(v))).join(" "))));
     const texto = linhas.join("\n");
     const T = N(texto);
-    if (!/ENTRADA/.test(T) || !/SAIDA/.test(T) || !/TOTAL ESTOQUE/.test(T)) return null;
-    const iTot = linhas.findIndex((l) => /TOTAL ESTOQUE/.test(N(l)));
+    if (!/ENTRADA/.test(T) || !/SAIDA/.test(T) || !/(TOTAL|SALDO EM) ESTOQUE/.test(T)) return null;
+    const iTot = linhas.findIndex((l) => /(TOTAL|SALDO EM) ESTOQUE/.test(N(l)));
     const iEnt = linhas.findIndex((l) => /ENTRADA/.test(N(l)));
     const antes = linhas.slice(iEnt + 1, iTot).join(" ").match(DINHEIRO) || [];
     const depois = linhas.slice(iTot).join(" ").match(DINHEIRO) || [];

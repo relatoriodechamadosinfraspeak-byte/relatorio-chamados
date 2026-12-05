@@ -305,7 +305,7 @@
     caixa(2, 2, 5, `CIMI - ${d.rotulo}`, { fill: COR.total, sz: 16 });
     caixa(3, 2, 3, "ENTRADA", { fill: AZ }); caixa(3, 4, 5, "SAIDA", { fill: AZ });
     caixa(4, 2, 3, d.entrada == null ? "não enviado" : d.entrada, { brl: 1, sz: 16 }); caixa(4, 4, 5, d.saida == null ? "não enviado" : d.saida, { brl: 1, sz: 16 });
-    caixa(5, 2, 5, "TOTAL ESTOQUE", { fill: COR.total, sz: 15 });
+    caixa(5, 2, 5, "SALDO EM ESTOQUE", { fill: COR.total, sz: 15 });
     caixa(6, 2, 5, d.saldo == null ? "não enviado" : d.saldo, { brl: 1, sz: 18 });
     f.alt[2] = 24; f.alt[3] = 20; f.alt[4] = 30; f.alt[5] = 22; f.alt[6] = 40;
     f.larg[1] = 3; f.larg[2] = 20; f.larg[3] = 22; f.larg[4] = 22;

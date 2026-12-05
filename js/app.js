@@ -684,7 +684,7 @@
         <div class="qe-tit">CIMI - ${geral ? `Geral ${ano}` : nomeMes(m.ano, m.mes)}</div>
         <div class="qe-cab"><div>ENTRADA</div><div>SAÍDA</div></div>
         <div class="qe-val"><div>${falta(E)}</div><div>${falta(Sd)}</div></div>
-        <div class="qe-tit">TOTAL ESTOQUE${geral && ultSaldo ? ` <span style="font-weight:400;font-size:13px">(saldo de ${nomeMes(ultSaldo.ano, ultSaldo.mes)})</span>` : ""}</div>
+        <div class="qe-tit">SALDO EM ESTOQUE${geral && ultSaldo ? ` <span style="font-weight:400;font-size:13px">(saldo de ${nomeMes(ultSaldo.ano, ultSaldo.mes)})</span>` : ""}</div>
         <div class="qe-val qe-um"><div>${falta(T)}</div></div>
       </div>
       ${!geral ? `<div class="mudo" style="text-align:center;margin:-6px 0 14px">${["entrada", "saida", "saldo"].map((t) => m.t[t] ? `${NOME_EST[t]}: ${m.t[t].n_itens ? `${fmt(m.t[t].n_itens)} itens · qtd ${fmt(+m.t[t].quantidade)}` : "valor do quadro-resumo (sem lista de itens)"}${m.t[t].arquivo ? ` · <i>${esc(m.t[t].arquivo)}</i>` : ""}` : `${NOME_EST[t]}: não enviado`).join("<br>")}</div>` : ""}
@@ -746,7 +746,7 @@
     fundo.innerHTML = `<div class="modal"><button class="fechar" id="eFechar">✕ Fechar</button>
       <h3 style="margin-top:0">⬆ Importar planilha / Atualizar dados — Estoque CIMI</h3>
       <div class="sub">Envie as planilhas do mês: <b>1 - Entrada</b> (Itens de Notas Fiscais), <b>2 - Saída</b> (Itens de Movimentação Interna) e <b>3 - Saldo em Estoque</b>. Pode escolher as três de uma vez.
-      Para os <b>meses já fechados</b>, pode enviar só o <b>quadro CIMI</b> (ENTRADA / SAÍDA / TOTAL ESTOQUE) em <b>PDF</b> ou planilha — o sistema grava os três valores do mês, sem a lista de itens.
+      Para os <b>meses já fechados</b>, pode enviar só o <b>quadro CIMI</b> (ENTRADA / SAÍDA / SALDO EM ESTOQUE) em <b>PDF</b> ou planilha — o sistema grava os três valores do mês, sem a lista de itens.
       Tudo o que vier na planilha entra na soma. Ao gravar, a planilha daquele tipo e mês <b>substitui</b> a que já estava gravada.</div>
       <label class="soltar" style="padding:12px 16px;margin:12px 0"><input type="file" id="eArq" accept=".xlsx,.xlsm,.xls,.csv,.pdf" multiple class="oculto"><b>📄 Escolher planilhas</b></label>
       <div id="ePrev"></div></div>`;
@@ -768,7 +768,7 @@
             // quadro-resumo do mês (PDF ou planilha): ENTRADA / SAÍDA / TOTAL ESTOQUE
             const res = Estoque.lerResumo(abas, f.name);
             if (res) res.forEach((x) => lidos.push({ ...x, arquivo: f.name }));
-            else lidos.push({ arquivo: f.name, erro: "Não reconheci as colunas de Entrada, Saída ou Saldo, nem o quadro CIMI (ENTRADA / SAIDA / TOTAL ESTOQUE)." });
+            else lidos.push({ arquivo: f.name, erro: "Não reconheci as colunas de Entrada, Saída ou Saldo, nem o quadro CIMI (ENTRADA / SAIDA / SALDO EM ESTOQUE)." });
           }
         }
         catch (err) { lidos.push({ arquivo: f.name, erro: err.message }); }
