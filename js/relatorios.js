@@ -294,6 +294,33 @@
     return f;
   }
 
+  /* ================== 7) ESTOQUE CIMI ================== */
+  function folhaEstoque(d) {
+    const f = novaFolha("portrait");
+    const AZ = "9BC2E6";
+    const caixa = (r, c1, c2, v, e) => {
+      for (let c = c1; c <= c2; c++) por(f, r, c, c === c1 ? v : "", { b: 1, sz: 14, al: "center", ...e, bd: { t: "medium", b: "medium", l: c === c1 ? "medium" : null, r: c === c2 ? "medium" : null } });
+      if (c2 > c1) f.merges.push([r, c1, r, c2]);
+    };
+    caixa(2, 2, 5, `CIMI - ${d.rotulo}`, { fill: COR.total, sz: 16 });
+    caixa(3, 2, 3, "ENTRADA", { fill: AZ }); caixa(3, 4, 5, "SAIDA", { fill: AZ });
+    caixa(4, 2, 3, d.entrada == null ? "não enviado" : d.entrada, { brl: 1, sz: 16 }); caixa(4, 4, 5, d.saida == null ? "não enviado" : d.saida, { brl: 1, sz: 16 });
+    caixa(5, 2, 5, "TOTAL ESTOQUE", { fill: COR.total, sz: 15 });
+    caixa(6, 2, 5, d.saldo == null ? "não enviado" : d.saldo, { brl: 1, sz: 18 });
+    f.alt[2] = 24; f.alt[3] = 20; f.alt[4] = 30; f.alt[5] = 22; f.alt[6] = 40;
+    f.larg[1] = 3; f.larg[2] = 20; f.larg[3] = 22; f.larg[4] = 22;
+    // mês a mês do ano
+    let r = 8;
+    const cab = ["Mês", "Entrada", "Saída", "Saldo em estoque"];
+    cab.forEach((t, i) => por(f, r, 2 + i, t, { b: 1, sz: 12, al: i ? "center" : "left", fill: i ? COR.verde : COR.azulCab, cor: i ? COR.branco : null, bd: { t: "medium", b: "medium", l: i === 0 ? "medium" : "thin", r: i === 3 ? "medium" : "thin" } }));
+    d.meses.forEach((x, k) => {
+      r++;
+      [x.n, x.e, x.s, x.t].forEach((v, i) => por(f, r, 2 + i, v == null ? "—" : v, { sz: 12, brl: i ? 1 : 0, al: i ? "right" : "left", i: i === 0 ? 1 : 0, bd: { t: "thin", b: k === d.meses.length - 1 ? "medium" : "thin", l: i === 0 ? "medium" : "thin", r: i === 3 ? "medium" : "thin" } }));
+    });
+    f.larg[5] = 24;
+    return f;
+  }
+
   /* ================== 4) PRODUTIVIDADE ================== */
   const SINGULAR = { Manutencionistas: "Manutencionista", Pintores: "Pintor", Jardineiros: "Jardineiro" };
   function folhaProducao(ano, mes, equipe, itens) {
@@ -328,7 +355,7 @@
       const b = e.bd || {}, lado = (n, v) => (v ? `<${n} style="${v}"><color indexed="64"/></${n}>` : `<${n}/>`);
       const border = `<border>${lado("left", b.l)}${lado("right", b.r)}${lado("top", b.t)}${lado("bottom", b.b)}<diagonal/></border>`;
       const fi = ach(fonts, font), fl = ach(fills, fill), bo = ach(borders, border);
-      const nf = e.pct ? 10 : 0;
+      const nf = e.pct ? 10 : e.brl ? 164 : 0;
       const xf = `<xf numFmtId="${nf}" fontId="${fi}" fillId="${fl}" borderId="${bo}" xfId="0" applyFont="1" applyFill="1" applyBorder="1"${nf ? ' applyNumberFormat="1"' : ""} applyAlignment="1"><alignment horizontal="${e.al || "general"}" vertical="center"/></xf>`;
       return ach(xfs, xf);
     };
@@ -354,7 +381,7 @@
     const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:${colLetra(f.maxC)}${f.maxR}"/><sheetViews><sheetView showGridLines="0" workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>${cols}</cols><sheetData>${sheetData}</sheetData>${merges}<printOptions horizontalCentered="1"/><pageMargins left="0.25" right="0.25" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="${f.orientacao}" fitToWidth="1" fitToHeight="1"/></worksheet>`;
     const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="${fonts.length}">${fonts.join("")}</fonts><fills count="${fills.length}">${fills.join("")}</fills><borders count="${borders.length}">${borders.join("")}</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${xfs.length}">${xfs.join("")}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="&quot;R$&quot;\ #,##0.00"/></numFmts><fonts count="${fonts.length}">${fonts.join("")}</fonts><fills count="${fills.length}">${fills.join("")}</fills><borders count="${borders.length}">${borders.join("")}</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${xfs.length}">${xfs.join("")}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
     const aba = xmlEsc(String(nomeAba || "Relatório").replace(/[\\/?*[\]:]/g, " ").slice(0, 31));
     const arquivos = {
       "[Content_Types].xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -404,6 +431,7 @@
   }
   const hexRgb = (h) => window.PDFLib.rgb(parseInt(h.slice(0, 2), 16) / 255, parseInt(h.slice(2, 4), 16) / 255, parseInt(h.slice(4, 6), 16) / 255);
   const textoPdf = (v, e) => {
+    if (typeof v === "number" && e.brl) return v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }).replace(/\u00a0/g, " ");
     if (typeof v === "number") return e.pct ? (v * 100).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + "%" : String(v);
     // caracteres fora do padrão da fonte viram a letra sem acento
     return String(v == null ? "" : v).replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, "-").replace(/\s+/g, " ").trim()
@@ -484,6 +512,7 @@
     else if (tipo === "tipos") { f = folhaTipos(m, dados.locais, dados.tipos, dados.consol); nome = `Relatorio - Chamados - Tipos Servicos - ${mm(m)}`; aba = m.geral ? `Geral ${m.ano}` : MESES_CAP[m.mes - 1]; }
     else if (tipo === "producao") { f = folhaProducao(m.ano, m.mes, dados.equipe, dados.itens); nome = `Produtividade ${dados.equipe} - ${MESES_CAP[m.mes - 1]} - ${m.ano}`; aba = `${MESES_CAP[m.mes - 1]} ${m.ano}`; }
     else if (tipo === "brt") { f = folhaBrt(m, dados.linha, dados.nomeLinha, dados.grupos, dados.estacoes, dados.tipos); nome = `Relatorio Chamados ${dados.nomeLinha} - ${mm(m)}`; aba = MESES_CAP[m.mes - 1]; }
+    else if (tipo === "estoque") { f = folhaEstoque(dados); nome = `Estoque CIMI - Entrada Saida Saldo - ${dados.arq}`; aba = "Estoque"; }
     else if (tipo === "brtGeral") { f = folhaBrtGeral(dados); nome = m.geral ? `Relatorio Chamados Geral BRT - ${m.ano}` : `Relatorio Chamados Geral BRT - ${mm(m)}`; aba = m.geral ? `Geral ${m.ano}` : MESES_CAP[m.mes - 1]; }
     else throw new Error("Relatório desconhecido");
     if (formato === "pdf") baixarBlob(await pdfBytes(f), nome + ".pdf");

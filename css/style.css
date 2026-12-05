@@ -247,3 +247,12 @@ tr.linha-ok td { background: #f4faec; }
 .brt-grupo { margin: 18px 0 6px; }
 .brt-grupo > h3 { margin: 0 0 10px; font-size: 15px; padding-left: 10px; border-left: 4px solid var(--verde, #5e9e1e); }
 .brt-grupo > h3 .mudo { font-weight: 400; font-size: 13px; }
+
+/* Estoque CIMI — quadro Entrada / Saída / Total Estoque */
+.quadro-est { max-width: 560px; margin: 6px auto 18px; border: 2px solid #1f2329; background: #fff; font-weight: 700; }
+.quadro-est .qe-tit { background: #f8cbad; text-align: center; padding: 7px; font-size: 17px; border-bottom: 1px solid #1f2329; }
+.quadro-est .qe-cab, .quadro-est .qe-val { display: grid; grid-template-columns: 2fr 1fr; border-bottom: 1px solid #1f2329; }
+.quadro-est .qe-cab > div { background: #9bc2e6; text-align: center; padding: 5px; font-size: 15px; }
+.quadro-est .qe-cab > div + div, .quadro-est .qe-val > div + div { border-left: 1px solid #1f2329; }
+.quadro-est .qe-val > div { text-align: center; padding: 12px; font-size: 22px; }
+.quadro-est .qe-val.qe-um { grid-template-columns: 1fr; border-bottom: 0; }

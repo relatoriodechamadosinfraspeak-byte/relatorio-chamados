@@ -168,6 +168,14 @@
         if (linhas.length) await gravarTolerante("rel_brt", linhas.map((l) => ({ ...l, ano, mes, linha, arquivo: meta.arquivo || null, enviado_por: meta.usuario || null })));
       },
       async excluirBrtMes(ano, mes, linha) { ok(await sb.from("rel_brt").delete().eq("ano", ano).eq("mes", mes).eq("linha", linha)); },
+      // Estoque CIMI (entrada / saída / saldo)
+      async listarEstoque() { return tudo(() => sb.from("rel_estoque").select("ano,mes,tipo,valor,quantidade,n_itens,arquivo,enviado_por,enviado_em").order("ano").order("mes").order("id")); },
+      async itensEstoque(ano, mes) { const r = await sb.from("rel_estoque").select("tipo,itens").eq("ano", ano).eq("mes", mes); ok(r); return r.data || []; },
+      async salvarEstoque(x, meta) {
+        ok(await sb.from("rel_estoque").delete().eq("ano", x.ano).eq("mes", x.mes).eq("tipo", x.tipo));
+        ok(await sb.from("rel_estoque").insert({ ano: x.ano, mes: x.mes, tipo: x.tipo, valor: x.valor, quantidade: x.quantidade, n_itens: x.itens.length, itens: x.itens, arquivo: meta.arquivo || null, enviado_por: meta.usuario || null }));
+      },
+      async excluirEstoque(ano, mes, tipo) { let q = sb.from("rel_estoque").delete().eq("ano", ano).eq("mes", mes); if (tipo) q = q.eq("tipo", tipo); ok(await q); },
     };
   }
 
@@ -251,6 +259,14 @@
         gravar();
       },
       async excluirBrtMes(ano, mes, linha) { mem.brt = (mem.brt || []).filter((x) => !(x.ano === ano && x.mes === mes && x.linha === linha)); gravar(); },
+      async listarEstoque() { return (mem.estoque || []).map(({ itens, ...r }) => r); },
+      async itensEstoque(ano, mes) { return (mem.estoque || []).filter((x) => x.ano === ano && x.mes === mes).map((x) => ({ tipo: x.tipo, itens: x.itens })); },
+      async salvarEstoque(x, meta) {
+        mem.estoque = (mem.estoque || []).filter((e) => !(e.ano === x.ano && e.mes === x.mes && e.tipo === x.tipo));
+        mem.estoque.push({ ano: x.ano, mes: x.mes, tipo: x.tipo, valor: x.valor, quantidade: x.quantidade, n_itens: x.itens.length, itens: x.itens, arquivo: meta.arquivo || null, enviado_por: meta.usuario || null, enviado_em: new Date().toISOString() });
+        gravar();
+      },
+      async excluirEstoque(ano, mes, tipo) { mem.estoque = (mem.estoque || []).filter((e) => !(e.ano === ano && e.mes === mes && (!tipo || e.tipo === tipo))); gravar(); },
     };
   }
 

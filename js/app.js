@@ -133,7 +133,7 @@
   }
 
   /* ---------------- navegação ---------------- */
-  const TELAS = { painel: rPainel, locais: rLocais, sla: rSla, tipos: rTipos, producao: rProducao, evolucao: rEvolucao, chamados: rChamados, semanal: () => rSemanal(), brt: rBrt, ajustes: rAjustes, importar: rImportar };
+  const TELAS = { painel: rPainel, locais: rLocais, sla: rSla, tipos: rTipos, producao: rProducao, evolucao: rEvolucao, chamados: rChamados, semanal: () => rSemanal(), brt: rBrt, estoque: rEstoque, ajustes: rAjustes, importar: rImportar };
   async function trocarAba(aba) {
     S.aba = aba;
     document.querySelectorAll("#abas button").forEach((b) => b.classList.toggle("ativa", b.dataset.aba === aba));
@@ -141,7 +141,7 @@
     conteudo.innerHTML = '<div class="vazio">Carregando…</div>';
     try {
       if (!S.adm && ["importar", "ajustes"].includes(aba)) aba = S.aba = "painel";
-      if (!S.sel && !["importar", "producao", "semanal", "brt"].includes(aba)) return semDados();
+      if (!S.sel && !["importar", "producao", "semanal", "brt", "estoque"].includes(aba)) return semDados();
       await TELAS[aba]();
     } catch (e) {
       console.error(e);
@@ -640,6 +640,154 @@
           ok.innerHTML = `✔ Atualizado: ${Object.values(porMes).map((l) => `${nomeMes(l[0].ano, l[0].mes)} (${l.map((x) => NOME_REL[x.tipo].split(" (")[0]).join(", ")})`).join(" · ")}.`;
           conteudo.prepend(ok);
         } catch (err) { console.error(err); btn.disabled = false; $("#qSt").innerHTML = `<span class="desce">Erro: ${esc(err.message)}</span>`; }
+      };
+    };
+  }
+
+  /* =================== ESTOQUE CIMI (Entrada / Saída / Saldo) =================== */
+  const fmtR = (n) => (n == null || isNaN(n) ? "—" : Number(n).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }));
+  const NOME_EST = { entrada: "Entrada", saida: "Saída", saldo: "Saldo Geral em Estoque" };
+  async function rEstoque() {
+    let lista = [], erro = null;
+    try { lista = await DB.listarEstoque(); } catch (e) { erro = e; }
+    const meses = {};
+    lista.forEach((r) => { const k = chave(r.ano, r.mes); (meses[k] = meses[k] || { ano: r.ano, mes: r.mes, t: {} }).t[r.tipo] = r; });
+    const ordem = Object.values(meses).sort((a, b) => chave(a.ano, a.mes) - chave(b.ano, b.mes));
+    const anos = [...new Set(ordem.map((x) => x.ano))].sort((a, b) => b - a);
+    if (S.estSel == null || (typeof S.estSel === "number" && !meses[S.estSel]) || (typeof S.estSel === "string" && !anos.includes(+S.estSel.slice(1))))
+      S.estSel = ordem.length ? chave(ordem[ordem.length - 1].ano, ordem[ordem.length - 1].mes) : null;
+    const geral = typeof S.estSel === "string";
+    const ano = geral ? +S.estSel.slice(1) : S.estSel ? Math.floor(S.estSel / 100) : null;
+    const m = geral ? null : meses[S.estSel];
+    const doAno = ordem.filter((x) => x.ano === ano);
+    const v = (x, t) => (x && x.t[t] ? +x.t[t].valor : null);
+    // no Geral: entrada e saída somam; o saldo é o do último mês com saldo (é uma fotografia do estoque)
+    const ultSaldo = [...doAno].reverse().find((x) => x.t.saldo);
+    const E = geral ? doAno.reduce((s2, x) => s2 + (v(x, "entrada") || 0), 0) : v(m, "entrada");
+    const Sd = geral ? doAno.reduce((s2, x) => s2 + (v(x, "saida") || 0), 0) : v(m, "saida");
+    const T = geral ? (ultSaldo ? v(ultSaldo, "saldo") : null) : v(m, "saldo");
+    const rotulo = geral ? `Geral ${ano}` : m ? nomeMes(m.ano, m.mes) : "";
+    const tabelaFalta = erro && /rel_estoque/.test(erro.message);
+    let html = `<div class="cabecalho-pag"><h2>Estoque CIMI — Entrada / Saída / Saldo${rotulo ? ` — ${rotulo}` : ""}</h2>
+      ${ordem.length ? `<label>Mês: <select id="estMes">${anos.map((a) => `<option value="A${a}" ${geral && ano === a ? "selected" : ""}>📊 Geral ${a} (todos os meses)</option>`).join("")}${[...ordem].reverse().map((x) => `<option value="${chave(x.ano, x.mes)}" ${!geral && S.estSel === chave(x.ano, x.mes) ? "selected" : ""}>${nomeMes(x.ano, x.mes)}</option>`).join("")}</select></label>
+      <button class="sem-imprimir" data-rel="pdf">📄 Relatório PDF</button><button class="sem-imprimir" data-rel="xlsx">📊 Relatório Excel</button>` : ""}
+      ${S.adm ? '<button class="primario sem-imprimir" id="estImp">⬆ Importar planilha / Atualizar dados</button>' : ""}</div>`;
+    if (tabelaFalta) html += `<div class="aviso alerta">A tabela do estoque ainda não existe no Supabase. Rode o arquivo <b>sql/estoque.sql</b> no SQL Editor.</div>`;
+    else if (erro) html += `<div class="aviso erro">${esc(erro.message)}</div>`;
+    if (!ordem.length) {
+      conteudo.innerHTML = html + `<div class="cartao vazio"><div class="grande">Ainda não há dados de estoque</div><p>${S.adm ? "Clique em ⬆ Importar planilha / Atualizar dados e envie as planilhas de Entrada, Saída e Saldo em Estoque do mês." : "Assim que o ADM enviar as planilhas do mês, os números aparecem aqui."}</p></div>`;
+      if ($("#estImp")) $("#estImp").onclick = abrirImportEstoque;
+      return;
+    }
+    const falta = (x) => (x == null ? '<span class="mudo" style="font-size:14px">não enviado</span>' : fmtR(x));
+    html += `<div class="quadro-est">
+        <div class="qe-tit">CIMI - ${geral ? `Geral ${ano}` : nomeMes(m.ano, m.mes)}</div>
+        <div class="qe-cab"><div>ENTRADA</div><div>SAÍDA</div></div>
+        <div class="qe-val"><div>${falta(E)}</div><div>${falta(Sd)}</div></div>
+        <div class="qe-tit">TOTAL ESTOQUE${geral && ultSaldo ? ` <span style="font-weight:400;font-size:13px">(saldo de ${nomeMes(ultSaldo.ano, ultSaldo.mes)})</span>` : ""}</div>
+        <div class="qe-val qe-um"><div>${falta(T)}</div></div>
+      </div>
+      ${!geral ? `<div class="mudo" style="text-align:center;margin:-6px 0 14px">${["entrada", "saida", "saldo"].map((t) => m.t[t] ? `${NOME_EST[t]}: ${fmt(m.t[t].n_itens)} itens · qtd ${fmt(+m.t[t].quantidade)}${m.t[t].arquivo ? ` · <i>${esc(m.t[t].arquivo)}</i>` : ""}` : `${NOME_EST[t]}: não enviado`).join("<br>")}</div>` : ""}
+      <div class="grade g2">
+        <div class="cartao"><h3>Entrada x Saída — ${ano}</h3><div class="sub">Valor por mês (R$)</div><div class="grafico"><canvas id="gEst"></canvas></div></div>
+        <div class="cartao"><h3>Saldo em estoque — ${ano}</h3><div class="sub">Valor do estoque no fim de cada mês (R$)</div><div class="grafico"><canvas id="gSaldo"></canvas></div></div>
+      </div>
+      <div class="cartao" style="margin-top:18px"><h3>Mês a mês — ${ano}</h3><div class="sub">Entrada e saída do mês e o saldo em estoque</div><div id="tabEstMes"></div></div>
+      ${!geral ? `<div class="cartao" style="margin-top:18px"><h3>Itens do mês</h3><div class="sub">Maiores valores de cada planilha — use ⬇ para baixar a lista completa</div>
+        <div class="modos sem-imprimir" style="margin:6px 0 10px">${["entrada", "saida", "saldo"].filter((t) => m.t[t]).map((t, i) => `<button class="modo ${(S.estAba || "entrada") === t || (!m.t[S.estAba || "entrada"] && i === 0) ? "ativa" : ""}" data-esta="${t}">${NOME_EST[t]}</button>`).join("")}
+        <button class="sem-imprimir" id="estCsv">⬇ Baixar lista completa (CSV)</button></div><div id="tabEstItens"><div class="mudo">Carregando…</div></div></div>` : ""}
+      ${S.adm ? `<div class="cartao" style="margin-top:18px"><h3>🛠 Planilhas gravadas</h3><div class="tabela-wrap"><table><thead><tr><th>Mês</th><th>Planilha</th><th class="num">Valor</th><th class="num">Itens</th><th>Arquivo</th><th></th></tr></thead><tbody>
+        ${[...lista].sort((a, b) => chave(b.ano, b.mes) - chave(a.ano, a.mes)).map((r) => `<tr><td>${nomeMes(r.ano, r.mes)}</td><td>${NOME_EST[r.tipo]}</td><td class="num">${fmtR(+r.valor)}</td><td class="num">${fmt(r.n_itens)}</td><td>${esc(r.arquivo || "")}</td><td><button class="pequeno perigo" data-estdel="${r.ano}-${r.mes}-${r.tipo}">Excluir</button></td></tr>`).join("")}</tbody></table></div></div>` : ""}`;
+    conteudo.innerHTML = html;
+    const lab = doAno.map((x) => MESES[x.mes - 1].slice(0, 3));
+    grafico($("#gEst"), { type: "bar", data: { labels: lab, datasets: [
+      { label: "Entrada", data: doAno.map((x) => v(x, "entrada")), backgroundColor: "#5e9e1e", ...barraOpts },
+      { label: "Saída", data: doAno.map((x) => v(x, "saida")), backgroundColor: "#e8890c", ...barraOpts }] },
+      options: { plugins: { legend: { position: "bottom" }, tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${fmtR(c.parsed.y)}` } } }, scales: { x: eixoX(), y: { beginAtZero: true } } } });
+    grafico($("#gSaldo"), { type: "bar", data: { labels: lab, datasets: [{ label: "Saldo em estoque", data: doAno.map((x) => v(x, "saldo")), backgroundColor: "#3f474f", ...barraOpts }] },
+      options: { plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => fmtR(c.parsed.y) } } }, scales: { x: eixoX(), y: { beginAtZero: true } } } });
+    tabela($("#tabEstMes"), { colunas: [{ t: "Mês", k: "n" }, { t: "Entrada", k: "e", num: 1, fmt: (r) => fmtR(r.e) }, { t: "Saída", k: "s", num: 1, fmt: (r) => fmtR(r.s) }, { t: "Saldo em estoque", k: "t", num: 1, fmt: (r) => `<b>${fmtR(r.t)}</b>` }],
+      linhas: doAno.map((x) => ({ n: MESES[x.mes - 1], e: v(x, "entrada"), s: v(x, "saida"), t: v(x, "saldo") })),
+      rodape: { n: "TOTAL", e: fmtR(doAno.reduce((s2, x) => s2 + (v(x, "entrada") || 0), 0)), s: fmtR(doAno.reduce((s2, x) => s2 + (v(x, "saida") || 0), 0)), t: ultSaldo ? `${fmtR(v(ultSaldo, "saldo"))} (${MESES[ultSaldo.mes - 1]})` : "—" } });
+    $("#estMes").onchange = (e) => { const val = e.target.value; S.estSel = val.startsWith("A") ? val : +val; rEstoque(); };
+    if ($("#estImp")) $("#estImp").onclick = abrirImportEstoque;
+    ligarRelatorios("estoque", () => ({ rotulo: geral ? `Geral ${ano}` : nomeMes(m.ano, m.mes), arq: geral ? `Geral-${ano}` : `${String(m.mes).padStart(2, "0")}-${m.ano}`, entrada: E, saida: Sd, saldo: T,
+      meses: doAno.map((x) => ({ n: MESES[x.mes - 1], e: v(x, "entrada"), s: v(x, "saida"), t: v(x, "saldo") })) }));
+    document.querySelectorAll("[data-estdel]").forEach((b) => (b.onclick = async () => {
+      const [a, ms, t] = b.dataset.estdel.split("-");
+      if (!confirm(`Excluir a planilha de ${NOME_EST[t]} de ${nomeMes(+a, +ms)}?`)) return;
+      try { await DB.excluirEstoque(+a, +ms, t); rEstoque(); } catch (e) { alert("Erro: " + e.message); }
+    }));
+    if (!geral) {
+      let itens = [];
+      try { itens = await DB.itensEstoque(m.ano, m.mes); } catch (e) { $("#tabEstItens").innerHTML = `<div class="aviso erro">${esc(e.message)}</div>`; return; }
+      const mostrar = (t) => {
+        S.estAba = t;
+        document.querySelectorAll("[data-esta]").forEach((b) => b.classList.toggle("ativa", b.dataset.esta === t));
+        const its = ((itens.find((x) => x.tipo === t) || {}).itens || []).slice();
+        // junta o mesmo produto e mostra os maiores valores
+        const porCod = {};
+        its.forEach(([c, d, q, val]) => { const k = c || d; const g = (porCod[k] = porCod[k] || { c, d, q: 0, v: 0, n: 0 }); g.q += +q || 0; g.v += +val || 0; g.n++; });
+        const linhas = Object.values(porCod).sort((a, b) => b.v - a.v);
+        tabela($("#tabEstItens"), { colunas: [{ t: "Código", k: "c" }, { t: "Descrição", k: "d" }, { t: t === "saldo" ? "Saldo" : "Quantidade", k: "q", num: 1, fmt: (r) => fmt(Math.round(r.q * 100) / 100) }, { t: "Valor", k: "v", num: 1, fmt: (r) => fmtR(r.v) }],
+          linhas: linhas.slice(0, 30), rodape: { c: `${linhas.length} produtos`, d: linhas.length > 30 ? "(mostrando os 30 maiores)" : "", q: fmt(Math.round(linhas.reduce((s2, r) => s2 + r.q, 0) * 100) / 100), v: fmtR(linhas.reduce((s2, r) => s2 + r.v, 0)) } });
+        $("#estCsv").onclick = () => baixarCSV(`estoque_${t}_${m.ano}-${String(m.mes).padStart(2, "0")}.csv`, ["Código", "Descrição", t === "saldo" ? "Saldo em estoque" : "Quantidade", "Valor", "Data"], its);
+      };
+      document.querySelectorAll("[data-esta]").forEach((b) => (b.onclick = () => mostrar(b.dataset.esta)));
+      const primeiro = m.t[S.estAba] ? S.estAba : ["entrada", "saida", "saldo"].find((t) => m.t[t]);
+      if (primeiro) mostrar(primeiro);
+    }
+  }
+
+  function abrirImportEstoque() {
+    const fundo = document.createElement("div");
+    fundo.className = "fundo-modal";
+    fundo.innerHTML = `<div class="modal"><button class="fechar" id="eFechar">✕ Fechar</button>
+      <h3 style="margin-top:0">⬆ Importar planilha / Atualizar dados — Estoque CIMI</h3>
+      <div class="sub">Envie as planilhas do mês: <b>1 - Entrada</b> (Itens de Notas Fiscais), <b>2 - Saída</b> (Itens de Movimentação Interna) e <b>3 - Saldo em Estoque</b>. Pode escolher as três de uma vez.
+      Tudo o que vier na planilha entra na soma. Ao gravar, a planilha daquele tipo e mês <b>substitui</b> a que já estava gravada.</div>
+      <label class="soltar" style="padding:12px 16px;margin:12px 0"><input type="file" id="eArq" accept=".xlsx,.xlsm,.xls,.csv" multiple class="oculto"><b>📄 Escolher planilhas</b></label>
+      <div id="ePrev"></div></div>`;
+    document.body.appendChild(fundo);
+    const fechar = () => fundo.remove();
+    $("#eFechar").onclick = fechar;
+    fundo.onclick = (e) => { if (e.target === fundo) fechar(); };
+    $("#eArq").click();
+    $("#eArq").onchange = async (e) => {
+      const arqs = [...e.target.files]; if (!arqs.length) return;
+      const prev = $("#ePrev"); prev.innerHTML = '<div class="mudo">Lendo…</div>';
+      const lidos = [];
+      for (const f of arqs) {
+        try { const r = Estoque.ler(await lerArquivo(f), f.name); lidos.push(r ? { ...r, arquivo: f.name } : { arquivo: f.name, erro: "Não reconheci as colunas de Entrada, Saída ou Saldo em Estoque nesta planilha." }); }
+        catch (err) { lidos.push({ arquivo: f.name, erro: err.message }); }
+      }
+      // planilha de saldo não tem data: usa o mês das outras do mesmo envio (ou o mês aberto na tela)
+      const ref = lidos.find((x) => !x.erro && x.mes) || (typeof S.estSel === "number" ? { ano: Math.floor(S.estSel / 100), mes: S.estSel % 100 } : { ano: new Date().getFullYear(), mes: new Date().getMonth() + 1 });
+      lidos.forEach((x) => { if (!x.erro) { x.ano = x.ano || ref.ano; x.mes = x.mes || ref.mes; } });
+      let ja = [];
+      try { ja = await DB.listarEstoque(); } catch (err) { /* tabela ainda não criada */ }
+      prev.innerHTML = `<div class="tabela-wrap"><table><thead><tr><th></th><th>Arquivo</th><th>Planilha</th><th>Mês</th><th>Ano</th><th class="num">Itens</th><th class="num">Valor</th><th>Situação</th></tr></thead><tbody>
+        ${lidos.map((x, i) => x.erro ? `<tr><td></td><td>${esc(x.arquivo)}</td><td colspan="6"><span class="desce">${esc(x.erro)}</span></td></tr>`
+          : `<tr><td><input type="checkbox" data-ei="${i}" checked></td><td>${esc(x.arquivo)}</td><td><b>${NOME_EST[x.tipo]}</b></td>
+            <td><select data-em="${i}">${MESES.map((n, j) => `<option value="${j + 1}" ${j + 1 === x.mes ? "selected" : ""}>${n}</option>`).join("")}</select>${x.tipo === "saldo" || !x.mesDaData ? '<br><span class="mudo">confira o mês</span>' : ""}</td>
+            <td><input type="number" data-ea="${i}" value="${x.ano}" style="width:80px"></td><td class="num">${fmt(x.itens.length)}</td><td class="num"><b>${fmtR(x.valor)}</b></td>
+            <td>${(() => { const j = ja.find((r) => r.ano === x.ano && r.mes === x.mes && r.tipo === x.tipo); return j ? `<span class="selo bom">atualiza (${fmtR(+j.valor)} → ${fmtR(x.valor)})</span>` : '<span class="selo bom">novo</span>'; })()}</td></tr>`).join("")}</tbody></table></div>
+        <button class="primario" id="eGravar" style="margin-top:10px">Gravar planilhas marcadas</button> <span id="eSt" class="mudo"></span>`;
+      $("#eGravar").onclick = async () => {
+        const sel = [...document.querySelectorAll("[data-ei]:checked")].map((c) => { const i = +c.dataset.ei; return { ...lidos[i], mes: +$(`[data-em="${i}"]`).value, ano: +$(`[data-ea="${i}"]`).value }; });
+        if (!sel.length) return alert("Marque pelo menos uma planilha.");
+        const rep = sel.map((x) => `${x.ano}-${x.mes}-${x.tipo}`).filter((k, i, a) => a.indexOf(k) !== i);
+        if (rep.length) return alert("Há duas planilhas do mesmo tipo para o mesmo mês. Desmarque uma.");
+        const btn = $("#eGravar"); btn.disabled = true;
+        try {
+          for (const x of sel) { $("#eSt").textContent = `Gravando ${NOME_EST[x.tipo]} de ${nomeMes(x.ano, x.mes)}…`; await DB.salvarEstoque(x, { arquivo: x.arquivo, usuario: S.usuario ? usuarioCurto(S.usuario.email) : "" }); }
+          S.estSel = chave(sel[0].ano, sel[0].mes);
+          fechar();
+          await rEstoque();
+          const ok = document.createElement("div"); ok.className = "aviso ok";
+          ok.innerHTML = `✔ Gravado: ${sel.map((x) => `${NOME_EST[x.tipo]} de ${nomeMes(x.ano, x.mes)} (${fmtR(x.valor)})`).join(" · ")}.`;
+          conteudo.prepend(ok);
+        } catch (err) { console.error(err); btn.disabled = false; $("#eSt").innerHTML = `<span class="desce">Erro: ${esc(/rel_estoque/.test(err.message) ? "rode o sql/estoque.sql no Supabase. (" + err.message + ")" : err.message)}</span>`; }
       };
     };
   }
