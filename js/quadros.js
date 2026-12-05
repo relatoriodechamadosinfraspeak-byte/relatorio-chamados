@@ -29,6 +29,8 @@
     if (t.startsWith("%") || t === "TOTAL") return { campo: null };
     const tipo = (window.TIPOS_SERVICO || []).find((x) => N(x) === t);
     if (tipo) return { tipo };
+    const antigo = (window.TIPOS_ANTIGOS || {})[t.replace(/\s+/g, " ")];
+    if (antigo) return { tipo: antigo };
     return { outro: String(rot).trim() };
   }
 
@@ -57,7 +59,7 @@
           votosMes[mesDe(v)] = (votosMes[mesDe(v)] || 0) + 1;
           const q = { campos: {}, tipos: {}, outros: {} };
           const TS = window.TIPOS_SERVICO || [];
-          for (let k = r + 1, pos = 0; k < Math.min(g.length, r + 14); k++, pos++) {
+          for (let k = r + 1, pos = 0; k < Math.min(g.length, r + 30); k++, pos++) {
             let rot = (g[k] || [])[c - 1];
             const val = (g[k] || [])[c];
             const vazioRot = rot == null || String(rot).trim() === "";
@@ -67,7 +69,7 @@
             if (vazioRot) { if (Object.keys(q.tipos).length === pos && TS[pos]) rot = TS[pos]; else continue; }
             const t = tipoRotulo(rot);
             if (t.campo) q.campos[t.campo] = num(val);
-            else if (t.tipo) q.tipos[t.tipo] = num(val);
+            else if (t.tipo) q.tipos[t.tipo] = (q.tipos[t.tipo] || 0) + num(val);
             else if (t.outro) q.outros[t.outro] = num(val);
           }
           if (/CONSOLIDADO/.test(N(nome))) { consolidado = q; continue; }

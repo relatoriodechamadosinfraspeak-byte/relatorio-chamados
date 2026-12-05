@@ -241,3 +241,33 @@ window.ESTACOES_BRT = {
     ],
   },
 };
+
+/* ============================================================
+   TIPOS DE SERVIÇO ANTIGOS (planilhas de janeiro e fevereiro)
+   • Os que têm correspondente na classificação atual são somados
+     nele (aparecem juntos no Geral do ano).
+   • Os demais ficam com o nome antigo e só aparecem nos meses que
+     os têm. Para mudar a correspondência, edite aqui.
+   (chave sem acento e em maiúsculas → nome usado no sistema)
+   ============================================================ */
+window.TIPOS_ANTIGOS = {
+  "CIVIL": "Manutenção Civil",
+  "HIDRAULICA": "Hidráulica",
+  "ELETRICA": "Elétrica",
+  "VANDALISMO": "Vandalismo",
+  "ELETRODOMESTICOS": "Eletrodoméstico",
+  "EQUIPAMENTOS": "Equipamento",
+  // sem correspondente — só aparecem em janeiro e fevereiro
+  "METALURGICA": "Metalúrgica",
+  "UTENSILIO": "Utensílio",
+  "VIDRACARIA": "Vidraçaria",
+  "MOBILIARIO": "Mobiliário",
+  "EPI / EPC - INFRA": "EPI / EPC - Infra",
+  "ELETRONICOS": "Eletrônicos",
+  "LIMPEZA": "Limpeza",
+  "JARDINAGEM": "Jardinagem",
+  "LOGISTICA": "Logística",
+  "MARCENARIA": "Marcenaria",
+  "PINTURA": "Pintura",
+  "SINALIZACAO": "Sinalização",
+};
