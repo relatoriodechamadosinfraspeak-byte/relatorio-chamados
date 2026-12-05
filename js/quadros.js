@@ -91,13 +91,11 @@
   function mesclar(existentes, leituras) {
     const grupos = {};
     (existentes || []).forEach((l) => (grupos[l.local] = { grupo: l.local, ordem: l.ordem, abertos: l.abertos || 0, atendidos: l.atendidos || 0, pendentes: l.pendentes || 0, sla_ok: l.sla_ok || 0, sla_not: l.sla_not || 0, sem_sla: l.sem_sla || 0, tipos: { ...(l.tipos || {}) } }));
-    const temIndice = leituras.some((x) => x.tipo === "indice");
     leituras.forEach((x) => Object.entries(x.locais).forEach(([local, d]) => {
       const g = (grupos[local] = grupos[local] || { grupo: local, ordem: null, abertos: 0, atendidos: 0, pendentes: 0, sla_ok: 0, sla_not: 0, sem_sla: 0, tipos: {} });
       if (x.tipo === "indice") ["abertos", "atendidos", "pendentes"].forEach((k) => { if (k in d.campos) g[k] = d.campos[k]; });
       if (x.tipo === "sla") {
         ["sla_ok", "sla_not"].forEach((k) => { if (k in d.campos) g[k] = d.campos[k]; });
-        if (!temIndice && "abertos" in d.campos && !g.abertos) g.abertos = d.campos.abertos;
       }
       if (x.tipo === "tipos") g.tipos = { ...d.tipos };
     }));

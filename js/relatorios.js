@@ -137,7 +137,7 @@
 
   /* ================== 1) CHAMADOS POR LOCAL (Índice de Atendimento) ================== */
   function folhaLocais(m, locais) {
-    const f = novaFolha("landscape"), mesUp = MESES[m.mes - 1];
+    const f = novaFolha("landscape"), mesUp = m.geral ? `GERAL ${m.ano}` : MESES[m.mes - 1];
     const idx = {}; locais.forEach((l) => (idx[l.local] = l));
     const tot = locais.reduce((t, l) => ({ a: t.a + (l.abertos || 0), at: t.at + (l.atendidos || 0), p: t.p + (l.pendentes || 0) }), { a: 0, at: 0, p: 0 });
     const extras = extrasDe(LAYOUT_LOCAIS, locais, (l) => l.abertos);
@@ -153,13 +153,13 @@
         { rot: "ABERTO", val: l.abertos || 0 }, { rot: "ATENDIDO", val: l.atendidos || 0 }, { rot: "PENDENTE", val: l.pendentes || 0 },
       ], { alinhaRot: "center" });
     }, 4);
-    titulo(f, `CHAMADOS - ${mesUp} ${m.ano}`, 2 + (LAYOUT_LOCAIS.colunas - 1) * 3 + 1);
+    titulo(f, m.geral ? `CHAMADOS - ${mesUp}` : `CHAMADOS - ${mesUp} ${m.ano}`, 2 + (LAYOUT_LOCAIS.colunas - 1) * 3 + 1);
     return f;
   }
 
   /* ================== 2) SLA ================== */
   function folhaSla(m, locais) {
-    const f = novaFolha("landscape"), mesUp = MESES[m.mes - 1];
+    const f = novaFolha("landscape"), mesUp = m.geral ? `GERAL ${m.ano}` : MESES[m.mes - 1];
     const idx = {}; locais.forEach((l) => (idx[l.local] = l));
     const T = locais.reduce((t, l) => ({ a: t.a + (l.abertos || 0), ok: t.ok + (l.sla_ok || 0), not: t.not + (l.sla_not || 0) }), { a: 0, ok: 0, not: 0 });
     const extras = extrasDe(LAYOUT_SLA, locais, (l) => l.abertos || (l.sla_ok || 0) + (l.sla_not || 0));
@@ -180,13 +180,13 @@
         { rot: "%(PORCENTAGEM)", val: pctNum(ok, ok + not), ev: { pct: 1 } },
       ]);
     }, 6);
-    titulo(f, `SLA MÊS ${mesUp} ${m.ano}`, 2 + (LAYOUT_SLA.colunas - 1) * 3 + 1);
+    titulo(f, m.geral ? `SLA - ${mesUp}` : `SLA MÊS ${mesUp} ${m.ano}`, 2 + (LAYOUT_SLA.colunas - 1) * 3 + 1);
     return f;
   }
 
   /* ================== 3) TIPOS DE SERVIÇO ================== */
   function folhaTipos(m, locais, tiposLista) {
-    const f = novaFolha("landscape"), mesUp = MESES[m.mes - 1];
+    const f = novaFolha("landscape"), mesUp = m.geral ? `GERAL ${m.ano}` : MESES[m.mes - 1];
     const idx = {}; locais.forEach((l) => (idx[l.local] = l));
     const tipos = tiposLista && tiposLista.length ? tiposLista : (window.TIPOS_SERVICO || []);
     const totTipos = {}; tipos.forEach((t) => (totTipos[t] = 0));
@@ -204,13 +204,13 @@
       const l = idx[nome] || {};
       return quadro(f, r, c, rotuloDe(LAYOUT_TIPOS, nome), mesUp, tipos.map((t) => ({ rot: t, val: (l.tipos || {})[t] || 0, ev: { sz: 11 } })));
     }, tipos.length + 1);
-    titulo(f, `TIPOS DE SERVIÇO ${mesUp} ${m.ano}`, 2 + (LAYOUT_TIPOS.colunas - 1) * 3 + 1, 14);
+    titulo(f, m.geral ? `TIPOS DE SERVIÇO - ${mesUp}` : `TIPOS DE SERVIÇO ${mesUp} ${m.ano}`, 2 + (LAYOUT_TIPOS.colunas - 1) * 3 + 1, 14);
     return f;
   }
 
   /* ================== 5) ESTAÇÕES BRT ================== */
   function folhaBrt(m, linha, nomeLinha, grupos, estacoes, tipos) {
-    const f = novaFolha("portrait"), mesUp = MESES[m.mes - 1];
+    const f = novaFolha("portrait"), mesUp = m.geral ? `GERAL ${m.ano}` : MESES[m.mes - 1];
     // cada grupo (terminal + suas estações) começa numa linha nova
     const colunas = 4;
     const quadros = [];
@@ -458,13 +458,13 @@
 
   /* ================== API ================== */
   const MESES_CAP = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
-  const mm = (m) => String(m.mes).padStart(2, "0") + "-" + m.ano;
+  const mm = (m) => (m.geral ? "Geral-" + m.ano : String(m.mes).padStart(2, "0") + "-" + m.ano);
   async function gerar(tipo, formato, dados) {
     let f, nome, aba;
     const m = dados.mes;
-    if (tipo === "locais") { f = folhaLocais(m, dados.locais); nome = `Relatorio - Chamados Indice de Atendimento - ${mm(m)}`; aba = MESES_CAP[m.mes - 1]; }
-    else if (tipo === "sla") { f = folhaSla(m, dados.locais); nome = `Relatorio - Chamados - SLA ${mm(m)}`; aba = MESES_CAP[m.mes - 1]; }
-    else if (tipo === "tipos") { f = folhaTipos(m, dados.locais, dados.tipos); nome = `Relatorio - Chamados - Tipos Servicos - ${mm(m)}`; aba = MESES_CAP[m.mes - 1]; }
+    if (tipo === "locais") { f = folhaLocais(m, dados.locais); nome = `Relatorio - Chamados Indice de Atendimento - ${mm(m)}`; aba = m.geral ? `Geral ${m.ano}` : MESES_CAP[m.mes - 1]; }
+    else if (tipo === "sla") { f = folhaSla(m, dados.locais); nome = `Relatorio - Chamados - SLA ${mm(m)}`; aba = m.geral ? `Geral ${m.ano}` : MESES_CAP[m.mes - 1]; }
+    else if (tipo === "tipos") { f = folhaTipos(m, dados.locais, dados.tipos); nome = `Relatorio - Chamados - Tipos Servicos - ${mm(m)}`; aba = m.geral ? `Geral ${m.ano}` : MESES_CAP[m.mes - 1]; }
     else if (tipo === "producao") { f = folhaProducao(m.ano, m.mes, dados.equipe, dados.itens); nome = `Produtividade ${dados.equipe} - ${MESES_CAP[m.mes - 1]} - ${m.ano}`; aba = `${MESES_CAP[m.mes - 1]} ${m.ano}`; }
     else if (tipo === "brt") { f = folhaBrt(m, dados.linha, dados.nomeLinha, dados.grupos, dados.estacoes, dados.tipos); nome = `Relatorio Chamados ${dados.nomeLinha} - ${mm(m)}`; aba = MESES_CAP[m.mes - 1]; }
     else if (tipo === "brtGeral") { f = folhaBrtGeral(dados); nome = m.geral ? `Relatorio Chamados Geral BRT - ${m.ano}` : `Relatorio Chamados Geral BRT - ${mm(m)}`; aba = m.geral ? `Geral ${m.ano}` : MESES_CAP[m.mes - 1]; }

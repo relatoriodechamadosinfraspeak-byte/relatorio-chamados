@@ -18,7 +18,7 @@
   const pct = (a, b) => (b ? (a / b) * 100 : null);
   const fmtPct = (v, d = 1) => (v == null || isNaN(v) ? "—" : v.toLocaleString("pt-BR", { minimumFractionDigits: d, maximumFractionDigits: d }) + "%");
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const nomeMes = (a, m) => `${MESES[m - 1]}/${a}`;
+  const nomeMes = (a, m) => (m ? `${MESES[m - 1]}/${a}` : `Geral ${a}`);
   const curtoMes = (a, m) => `${MESES[m - 1].slice(0, 3)}/${String(a).slice(2)}`;
   const chave = (a, m) => a * 100 + m;
   const pctAtend = (x) => pct(x.atendidos, x.abertos);
@@ -112,6 +112,7 @@
     } else S.sel = null;
   }
   async function locaisDe(ano, mes) {
+    if (!mes) return locaisDoAno(ano);
     const k = chave(ano, mes);
     if (!S.cacheLocais[k]) S.cacheLocais[k] = await DB.obterLocais(ano, mes);
     return S.cacheLocais[k];
@@ -216,23 +217,103 @@
       options: { indexAxis: "y", plugins: { legend: { display: false } }, scales: { y: { grid: { display: false }, ticks: { font: { size: 12 } } }, x: { beginAtZero: true } } } });
   }
 
+  /* ---------- visão "Geral do ano" (Chamados por Local, SLA, Tipos) ---------- */
+  const CAMPOS_NUM = ["abertos", "atendidos", "pendentes", "sla_ok", "sla_not", "sem_sla"];
+  const mesesDoAno = (ano) => S.meses.filter((x) => x.ano === ano).sort((a, b) => a.mes - b.mes);
+  async function locaisDoAno(ano) {
+    const k = "G" + ano;
+    if (S.cacheLocais[k]) return S.cacheLocais[k];
+    const mapa = {};
+    for (const mm of mesesDoAno(ano)) {
+      (await locaisDe(ano, mm.mes)).forEach((l) => {
+        const g = (mapa[l.local] = mapa[l.local] || { local: l.local, ordem: l.ordem, tipos: {}, ...Object.fromEntries(CAMPOS_NUM.map((c) => [c, 0])) });
+        CAMPOS_NUM.forEach((c) => (g[c] += l[c] || 0));
+        Object.entries(l.tipos || {}).forEach(([t, v]) => (g.tipos[t] = (g.tipos[t] || 0) + (v || 0)));
+        g.ordem = Math.min(g.ordem ?? 999, l.ordem ?? 999);
+      });
+    }
+    return (S.cacheLocais[k] = Object.values(mapa).sort((a, b) => a.ordem - b.ordem));
+  }
+  async function mesDaTela() {
+    if (!S.geralAno || !mesesDoAno(S.geralAno).length) { S.geralAno = null; return S.sel; }
+    const ano = S.geralAno, locais = await locaisDoAno(ano);
+    const m = { ano, mes: null, geral: true, origem: "geral", nMeses: mesesDoAno(ano).length, tipos: {} };
+    CAMPOS_NUM.forEach((c) => (m[c] = locais.reduce((s2, l) => s2 + (l[c] || 0), 0)));
+    locais.forEach((l) => Object.entries(l.tipos).forEach(([t, v]) => (m.tipos[t] = (m.tipos[t] || 0) + v)));
+    return m;
+  }
+  const mesUpDe = (m) => (m.geral ? `GERAL ${m.ano}` : MESES[m.mes - 1].toUpperCase());
+  const sufixoArq = (m) => (m.geral ? `geral_${m.ano}` : `${m.ano}-${String(m.mes).padStart(2, "0")}`);
+  function seletorMesTela(m) {
+    const anos = [...new Set(S.meses.map((x) => x.ano))].sort((a, b) => b - a);
+    const meses = [...S.meses].sort((a, b) => chave(b.ano, b.mes) - chave(a.ano, a.mes));
+    return `<label class="sem-imprimir">Mês: <select id="mesTela">${anos.map((a) => `<option value="A${a}" ${m.geral && m.ano === a ? "selected" : ""}>📊 Geral ${a} (todos os meses)</option>`).join("")}
+      ${meses.map((x) => `<option value="${x.ano}-${x.mes}" ${!m.geral && x.ano === m.ano && x.mes === m.mes ? "selected" : ""}>${nomeMes(x.ano, x.mes)}</option>`).join("")}</select></label>`;
+  }
+  document.addEventListener("change", (e) => {
+    if (e.target.id !== "mesTela") return;
+    const v = e.target.value;
+    if (v.startsWith("A")) S.geralAno = +v.slice(1);
+    else {
+      S.geralAno = null;
+      const [a, ms] = v.split("-").map(Number);
+      S.sel = S.meses.find((x) => x.ano === a && x.mes === ms) || S.sel;
+      $("#selMes").value = `${S.sel.ano}-${S.sel.mes}`;
+    }
+    trocarAba(S.aba);
+  });
+  // quadro "Mês a mês" mostrado na visão Geral do ano
+  async function quadroMesAMes(m, tipo, tipos) {
+    const linhas = [];
+    for (const mm of mesesDoAno(m.ano)) {
+      const ls = await locaisDe(m.ano, mm.mes), sm = (c) => ls.reduce((s2, l) => s2 + (l[c] || 0), 0);
+      const r = { n: MESES[mm.mes - 1], ab: sm("abertos"), at: sm("atendidos"), pe: sm("pendentes"), ok: sm("sla_ok"), no: sm("sla_not") };
+      (tipos || []).forEach((t) => (r["t_" + t] = ls.reduce((s2, l) => s2 + ((l.tipos || {})[t] || 0), 0)));
+      r.tt = (tipos || []).reduce((s2, t) => s2 + r["t_" + t], 0);
+      linhas.push(r);
+    }
+    const S2 = (k) => linhas.reduce((s2, r) => s2 + (r[k] || 0), 0);
+    let colunas, rodape;
+    if (tipo === "locais") {
+      colunas = [{ t: "Mês", k: "n" }, { t: "Aberto", k: "ab", num: 1, fmt: (r) => fmt(r.ab) }, { t: "Atendido", k: "at", num: 1, fmt: (r) => fmt(r.at) }, { t: "Pendente", k: "pe", num: 1, fmt: (r) => fmt(r.pe) },
+        { t: "Porcentagem", k: "p", num: 1, fmt: (r) => `<span class="selo ${pct(r.at, r.ab) == null ? "neutro" : pct(r.at, r.ab) >= META_AT ? "bom" : "ruim"}">${fmtPct(pct(r.at, r.ab), 2)}</span>` }];
+      linhas.forEach((r) => (r.p = pct(r.at, r.ab)));
+      rodape = { n: "TOTAL", ab: fmt(S2("ab")), at: fmt(S2("at")), pe: fmt(S2("pe")), p: fmtPct(pct(S2("at"), S2("ab")), 2) };
+    } else if (tipo === "sla") {
+      colunas = [{ t: "Mês", k: "n" }, { t: "Fechado", k: "f", num: 1, fmt: (r) => fmt(r.f) }, { t: "SLA OK", k: "ok", num: 1, fmt: (r) => fmt(r.ok) }, { t: "SLA NOT", k: "no", num: 1, fmt: (r) => fmt(r.no) },
+        { t: "%(Atendida)", k: "p", num: 1, fmt: (r) => `<span class="selo ${r.p == null ? "neutro" : r.p >= META_SLA ? "bom" : "ruim"}">${fmtPct(r.p, 2)}</span>` }];
+      linhas.forEach((r) => { r.f = r.ok + r.no; r.p = pct(r.ok, r.f); });
+      rodape = { n: "TOTAL", f: fmt(S2("ok") + S2("no")), ok: fmt(S2("ok")), no: fmt(S2("no")), p: fmtPct(pct(S2("ok"), S2("ok") + S2("no")), 2) };
+    } else {
+      colunas = [{ t: "Mês", k: "n" }, ...tipos.map((t) => ({ t, k: "t_" + t, num: 1, fmt: (r) => fmt(r["t_" + t]) })), { t: "Total", k: "tt", num: 1, fmt: (r) => `<b>${fmt(r.tt)}</b>` }];
+      rodape = Object.assign({ n: "TOTAL", tt: fmt(S2("tt")) }, ...tipos.map((t) => ({ ["t_" + t]: fmt(S2("t_" + t)) })));
+    }
+    const div = document.createElement("div");
+    div.className = "cartao"; div.style.margin = "0 0 18px";
+    div.innerHTML = `<h3>Mês a mês — ${m.ano}</h3><div class="sub">${m.nMeses} ${m.nMeses === 1 ? "mês gravado" : "meses gravados"} no ano · o Geral soma todos eles</div><div id="tabMesAMes"></div>`;
+    const ref = conteudo.querySelector(".loc-geral");
+    if (ref) ref.after(div); else conteudo.appendChild(div);
+    tabela($("#tabMesAMes"), { colunas, linhas, rodape });
+  }
+
   /* =================== LOCAIS =================== */
   async function rLocais() {
-    const m = S.sel;
+    const m = await mesDaTela();
     const locais = (await locaisDe(m.ano, m.mes)).filter((l) => l.abertos);
     const temChamados = m.origem === "dados";
     const tot = locais.reduce((t, l) => { ["abertos", "atendidos", "pendentes"].forEach((k) => (t[k] += l[k] || 0)); return t; }, { abertos: 0, atendidos: 0, pendentes: 0 });
-    const nomeMesUp = MESES[m.mes - 1].toUpperCase();
+    const nomeMesUp = mesUpDe(m);
     let modo = S.modoLocais || "cartoes", ordem = S.ordemLocais || "nome";
     conteudo.innerHTML = `<div class="cabecalho-pag"><h2>Chamados por Local — ${nomeMes(m.ano, m.mes)}</h2>
         <div class="modos sem-imprimir" style="margin:0"><button class="modo" data-vis="cartoes">▦ Cartões</button><button class="modo" data-vis="tabela">☰ Tabela</button></div>
         <label class="sem-imprimir">Ordenar: <select id="locOrd"><option value="nome">Nome do local (A a Z)</option><option value="abertos">Mais chamados</option><option value="pct_desc">Maior % atendimento</option><option value="pct_asc">Menor % atendimento</option><option value="relatorio">Ordem do relatório</option></select></label>
         <button class="sem-imprimir" data-rel="pdf" title="Relatório no formato da planilha mensal">📄 Relatório PDF</button><button class="sem-imprimir" data-rel="xlsx" title="Relatório no formato da planilha mensal">📊 Relatório Excel</button>
         <button class="sem-imprimir" id="csvLocais">⬇ Baixar resumo (CSV)</button>
+        ${seletorMesTela(m)}
         ${botaoQuadros()}
         ${temChamados ? `<button class="sem-imprimir primario" id="csvChamAbertos">⬇ Baixar os ${fmt(tot.abertos)} chamados</button>` : ""}</div>
       <div class="loc-geral">
-        <div class="loc-geral-tit">GERAL — ${nomeMesUp}/${m.ano}</div>
+        <div class="loc-geral-tit">${m.geral ? `GERAL ${m.ano}` : `GERAL — ${nomeMesUp}/${m.ano}`}${m.geral ? ` <span style="font-weight:400">· soma de ${m.nMeses} ${m.nMeses === 1 ? "mês" : "meses"}</span>` : ""}</div>
         <div class="loc-geral-nums">
           <div><span>Aberto</span><b>${fmt(tot.abertos)}</b></div>
           <div><span>Atendido</span><b>${fmt(tot.atendidos)}</b></div>
@@ -299,7 +380,8 @@
         ch.map((c) => [c.id_chamado || "", c.local, c.edificio, c.servico, c.tipo, c.prioridade || "", c.estado, Parser.situacao(c.estado) === "atendido" ? "Atendido" : "Pendente", c.resolucao, c.sla, c.fechado_por || "", c.data_reporte || "", c.fechado_em || ""]));
     };
     ligarRelatorios("locais", async () => ({ mes: m, locais: await locaisDe(m.ano, m.mes) }));
-    $("#csvLocais").onclick = () => baixarCSV(`chamados_por_local_${m.ano}-${String(m.mes).padStart(2, "0")}.csv`,
+    if (m.geral) await quadroMesAMes(m, "locais");
+    $("#csvLocais").onclick = () => baixarCSV(`chamados_por_local_${sufixoArq(m)}.csv`,
       ["Local", "Aberto", "Atendido", "Pendente", "Porcentagem (Atendido ÷ Aberto)"],
       [...ordenar().map((l) => [l.local, l.abertos, l.atendidos, l.pendentes, fmtPct(pctAtend(l), 2)]), ["TOTAL GERAL", tot.abertos, tot.atendidos, tot.pendentes, fmtPct(pctAtend(tot), 2)]]);
   }
@@ -328,11 +410,11 @@
 
   /* =================== SLA =================== */
   async function rSla() {
-    const m = S.sel; const locais = (await locaisDe(m.ano, m.mes)).filter((l) => (l.sla_ok || 0) + (l.sla_not || 0) > 0);
+    const m = await mesDaTela(); const locais = (await locaisDe(m.ano, m.mes)).filter((l) => (l.sla_ok || 0) + (l.sla_not || 0) > 0);
     const ord = [...locais].sort((a, b) => pctSla(a) - pctSla(b));
     const abaixo = ord.filter((l) => pctSla(l) < META_SLA);
     const todosLoc = (await locaisDe(m.ano, m.mes)).filter((l) => l.abertos || (l.sla_ok || 0) + (l.sla_not || 0)).sort((a, b) => a.local.localeCompare(b.local, "pt-BR"));
-    const mesUp = MESES[m.mes - 1].toUpperCase();
+    const mesUp = mesUpDe(m);
     const fechSla = (x) => (x.sla_ok || 0) + (x.sla_not || 0);
     const cartaoSla = (l) => { const p = pctSla(l), ok = p >= META_SLA; return cartaoQuadro(l.local, mesUp, [
       ["Aberto", fmt(l.abertos)], ["Fechado", fmt(fechSla(l))],
@@ -341,9 +423,10 @@
     conteudo.innerHTML = `<div class="cabecalho-pag"><h2>SLA — ${nomeMes(m.ano, m.mes)}</h2>
         <div class="modos sem-imprimir" style="margin:0"><button class="modo ${S.slaCartoes === false ? "" : "ativa"}" id="slaVerCart">▦ Mostrar cartões</button><button class="modo ${S.slaCartoes === false ? "ativa" : ""}" id="slaOcCart">Ocultar cartões</button></div>
         <button class="sem-imprimir" data-rel="pdf" title="Relatório no formato da planilha mensal">📄 Relatório PDF</button><button class="sem-imprimir" data-rel="xlsx" title="Relatório no formato da planilha mensal">📊 Relatório Excel</button>
+        ${seletorMesTela(m)}
         ${botaoQuadros()}</div>
       <div class="loc-geral">
-        <div class="loc-geral-tit">SLA GERAL — ${mesUp}/${m.ano}</div>
+        <div class="loc-geral-tit">SLA ${m.geral ? `— GERAL ${m.ano}` : `GERAL — ${mesUp}/${m.ano}`}${m.geral ? ` <span style="font-weight:400">· soma de ${m.nMeses} ${m.nMeses === 1 ? "mês" : "meses"}</span>` : ""}</div>
         <div class="loc-geral-nums cinco">
           <div><span>Aberto</span><b>${fmt(m.abertos)}</b></div>
           <div><span>Fechado</span><b>${fmt(fechSla(m))}</b></div>
@@ -370,6 +453,7 @@
         <div class="cartao"><h3>Tabela de SLA</h3><div class="sub">Clique no cabeçalho para ordenar</div><div id="tabSla"></div></div>
       </div>`;
     ligarRelatorios("sla", async () => ({ mes: m, locais: await locaisDe(m.ano, m.mes) }));
+    if (m.geral) await quadroMesAMes(m, "sla");
     $("#slaVerCart").onclick = () => { S.slaCartoes = true; $("#slaCartoes").classList.remove("oculto"); $("#slaVerCart").classList.add("ativa"); $("#slaOcCart").classList.remove("ativa"); };
     $("#slaOcCart").onclick = () => { S.slaCartoes = false; $("#slaCartoes").classList.add("oculto"); $("#slaOcCart").classList.add("ativa"); $("#slaVerCart").classList.remove("ativa"); };
     grafico($("#gSlaLoc"), { type: "bar", data: { labels: ord.map((l) => l.local), datasets: [{ label: "% SLA", data: ord.map((l) => +pctSla(l).toFixed(2)), backgroundColor: ord.map((l) => (pctSla(l) >= META_SLA ? COR_ATEND : COR_RUIM)), ...barraOpts }] },
@@ -395,11 +479,11 @@
 
   /* =================== TIPOS =================== */
   async function rTipos() {
-    const m = S.sel; const locais = (await locaisDe(m.ano, m.mes)).filter((l) => l.abertos || Object.values(l.tipos || {}).some((v) => v));
+    const m = await mesDaTela(); const locais = (await locaisDe(m.ano, m.mes)).filter((l) => l.abertos || Object.values(l.tipos || {}).some((v) => v));
     const nomesTipos = Object.keys(m.tipos || {}).length ? Object.keys(m.tipos) : [...new Set(locais.flatMap((l) => Object.keys(l.tipos || {})))];
     const tot = Object.values(m.tipos || {}).reduce((s, v) => s + (v || 0), 0);
     const ordT = [...nomesTipos].sort((a, b) => (m.tipos[b] || 0) - (m.tipos[a] || 0));
-    const mesUp = MESES[m.mes - 1].toUpperCase();
+    const mesUp = mesUpDe(m);
     const ordemFixa = [...(window.TIPOS_SERVICO || []), ...nomesTipos.filter((t) => !(window.TIPOS_SERVICO || []).includes(t))].filter((t) => nomesTipos.includes(t) || (window.TIPOS_SERVICO || []).includes(t));
     const locAZ = [...locais].sort((a, b) => a.local.localeCompare(b.local, "pt-BR"));
     const cartaoTipo = (l) => { const tt = ordemFixa.reduce((s2, t) => s2 + ((l.tipos || {})[t] || 0), 0);
@@ -407,10 +491,11 @@
     conteudo.innerHTML = `<div class="cabecalho-pag"><h2>Tipos de Serviço — ${nomeMes(m.ano, m.mes)}</h2>
         <div class="modos sem-imprimir" style="margin:0"><button class="modo ${S.tipCartoes === false ? "" : "ativa"}" id="tipVerCart">▦ Mostrar cartões</button><button class="modo ${S.tipCartoes === false ? "ativa" : ""}" id="tipOcCart">Ocultar cartões</button></div>
         <button class="sem-imprimir" data-rel="pdf" title="Relatório no formato da planilha mensal">📄 Relatório PDF</button><button class="sem-imprimir" data-rel="xlsx" title="Relatório no formato da planilha mensal">📊 Relatório Excel</button>
-        ${botaoQuadros()}
-        <button class="sem-imprimir" id="csvTipos">⬇ Baixar (CSV)</button></div>
+        <button class="sem-imprimir" id="csvTipos">⬇ Baixar (CSV)</button>
+        ${seletorMesTela(m)}
+        ${botaoQuadros()}</div>
       <div class="loc-geral">
-        <div class="loc-geral-tit">TIPOS DE SERVIÇO — GERAL — ${mesUp}/${m.ano}</div>
+        <div class="loc-geral-tit">TIPOS DE SERVIÇO — ${m.geral ? `GERAL ${m.ano}` : `GERAL — ${mesUp}/${m.ano}`}${m.geral ? ` <span style="font-weight:400">· soma de ${m.nMeses} ${m.nMeses === 1 ? "mês" : "meses"}</span>` : ""}</div>
         <div class="tipos-geral">${ordemFixa.map((t) => `<div><span>${esc(t)}</span><b>${fmt(m.tipos[t] || 0)}</b><em>${fmtPct(pct(m.tipos[t] || 0, tot), 1)}</em></div>`).join("")}<div class="tg-total"><span>Total</span><b>${fmt(tot)}</b><em>100%</em></div></div>
       </div>
       <div class="loc-grade ${S.tipCartoes === false ? "oculto" : ""}" id="tipCartoes" style="margin-bottom:18px">${locAZ.map(cartaoTipo).join("")}</div>
@@ -420,6 +505,7 @@
       </div>
       <div class="cartao" style="margin-top:18px"><h3>Tipos de serviço por local</h3><div class="sub">Quanto mais escura a célula, mais chamados</div><div id="matriz"></div></div>`;
     ligarRelatorios("tipos", async () => ({ mes: m, locais: await locaisDe(m.ano, m.mes), tipos: ordemFixa }));
+    if (m.geral) await quadroMesAMes(m, "tipos", ordemFixa);
     $("#tipVerCart").onclick = () => { S.tipCartoes = true; $("#tipCartoes").classList.remove("oculto"); $("#tipVerCart").classList.add("ativa"); $("#tipOcCart").classList.remove("ativa"); };
     $("#tipOcCart").onclick = () => { S.tipCartoes = false; $("#tipCartoes").classList.add("oculto"); $("#tipOcCart").classList.add("ativa"); $("#tipVerCart").classList.remove("ativa"); };
     grafico($("#gT"), { type: "bar", data: { labels: ordT, datasets: [{ label: "Chamados", data: ordT.map((t) => m.tipos[t] || 0), backgroundColor: COR_ATEND, ...barraOpts }] },
@@ -434,7 +520,7 @@
         { t: "Total", k: "_t", num: 1, valor: (l) => Object.values(l.tipos || {}).reduce((s, v) => s + v, 0), fmt: (l) => `<b>${fmt(Object.values(l.tipos || {}).reduce((s, v) => s + v, 0))}</b>` }],
       linhas: locais, ordemInicial: ordT.length + 1,
     });
-    $("#csvTipos").onclick = () => baixarCSV(`tipos_servico_${m.ano}-${String(m.mes).padStart(2, "0")}.csv`, ["Local", ...ordT, "Total"],
+    $("#csvTipos").onclick = () => baixarCSV(`tipos_servico_${sufixoArq(m)}.csv`, ["Local", ...ordT, "Total"],
       locais.map((l) => [l.local, ...ordT.map((t) => (l.tipos || {})[t] || 0), Object.values(l.tipos || {}).reduce((s, v) => s + v, 0)]));
   }
 
