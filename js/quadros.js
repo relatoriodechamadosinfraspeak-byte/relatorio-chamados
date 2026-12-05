@@ -18,7 +18,10 @@
     const n = Number(t.replace(",", ".")); return isFinite(n) ? n : 0;
   };
 
-  function tipoRotulo(rot) {
+  const ANT = () => window.TIPOS_ANTIGOS || [];
+  // tipos que só existem na classificação antiga → a planilha é do modelo antigo
+  const SO_ANTIGOS = () => ANT().filter((x) => !(window.TIPOS_SERVICO || []).some((y) => N(y) === N(x.nome))).map((x) => N(x.nome));
+  function tipoRotulo(rot, antigo) {
     const t = N(rot);
     if (t === "ABERTO") return { campo: "abertos" };
     if (t === "ATENDIDO") return { campo: "atendidos" };
@@ -27,10 +30,9 @@
     if (t === "SLA OK") return { campo: "sla_ok" };
     if (t === "SLA NOT") return { campo: "sla_not" };
     if (t.startsWith("%") || t === "TOTAL") return { campo: null };
+    if (antigo) { const a = ANT().find((x) => N(x.nome) === t); if (a) return { tipo: a.nome }; }
     const tipo = (window.TIPOS_SERVICO || []).find((x) => N(x) === t);
     if (tipo) return { tipo };
-    const antigo = (window.TIPOS_ANTIGOS || {})[t.replace(/\s+/g, " ")];
-    if (antigo) return { tipo: antigo };
     return { outro: String(rot).trim() };
   }
 
@@ -44,6 +46,8 @@
   }
 
   function ler(abas, nomeArquivo) {
+    const so = SO_ANTIGOS();
+    const antigo = Object.values(abas).some((a) => (a.grid || []).some((row) => (row || []).some((v) => typeof v === "string" && so.includes(N(v)))));
     const locais = {}, votosMes = {}, contagem = { indice: 0, sla: 0, tipos: 0 };
     let consolidado = null, anoTitulo = null;
     Object.values(abas).forEach((aba) => {
@@ -67,7 +71,7 @@
             if (typeof val === "string" && mesDe(val) >= 0) break; // começou o quadro de baixo
             // rótulo apagado na planilha: usa a posição (mesma ordem dos tipos), se o quadro for de tipos
             if (vazioRot) { if (Object.keys(q.tipos).length === pos && TS[pos]) rot = TS[pos]; else continue; }
-            const t = tipoRotulo(rot);
+            const t = tipoRotulo(rot, antigo);
             if (t.campo) q.campos[t.campo] = num(val);
             else if (t.tipo) q.tipos[t.tipo] = (q.tipos[t.tipo] || 0) + num(val);
             else if (t.outro) q.outros[t.outro] = num(val);
@@ -91,7 +95,7 @@
     const ano = doArq.ano || anoTitulo || null;
     const tot = { abertos: 0, atendidos: 0, pendentes: 0, sla_ok: 0, sla_not: 0, tipos: 0 };
     Object.values(locais).forEach((l) => { ["abertos", "atendidos", "pendentes", "sla_ok", "sla_not"].forEach((k) => (tot[k] += l.campos[k] || 0)); tot.tipos += Object.values(l.tipos).reduce((a, b) => a + b, 0); });
-    return { tipo: tipo[0], mes, ano, mesQuadros: mesQuadros > 0 ? mesQuadros : null, locais, consolidado, totais: tot };
+    return { tipo: tipo[0], antigo, mes, ano, mesQuadros: mesQuadros > 0 ? mesQuadros : null, locais, consolidado, totais: tot };
   }
 
   /* junta os quadros lidos com o que já está gravado do mês */

@@ -244,30 +244,29 @@ window.ESTACOES_BRT = {
 
 /* ============================================================
    TIPOS DE SERVIÇO ANTIGOS (planilhas de janeiro e fevereiro)
-   • Os que têm correspondente na classificação atual são somados
-     nele (aparecem juntos no Geral do ano).
-   • Os demais ficam com o nome antigo e só aparecem nos meses que
-     os têm. Para mudar a correspondência, edite aqui.
-   (chave sem acento e em maiúsculas → nome usado no sistema)
+   • Nos meses com a classificação antiga, a tela e os relatórios
+     mostram estes tipos, com estes nomes e nesta ordem — igual
+     ao PDF/planilha enviado.
+   • "soma": no GERAL do ano, o tipo antigo é somado no tipo atual
+     indicado. Sem "soma", ele aparece no Geral com o nome antigo.
    ============================================================ */
-window.TIPOS_ANTIGOS = {
-  "CIVIL": "Manutenção Civil",
-  "HIDRAULICA": "Hidráulica",
-  "ELETRICA": "Elétrica",
-  "VANDALISMO": "Vandalismo",
-  "ELETRODOMESTICOS": "Eletrodoméstico",
-  "EQUIPAMENTOS": "Equipamento",
-  // sem correspondente — só aparecem em janeiro e fevereiro
-  "METALURGICA": "Metalúrgica",
-  "UTENSILIO": "Utensílio",
-  "VIDRACARIA": "Vidraçaria",
-  "MOBILIARIO": "Mobiliário",
-  "EPI / EPC - INFRA": "EPI / EPC - Infra",
-  "ELETRONICOS": "Eletrônicos",
-  "LIMPEZA": "Limpeza",
-  "JARDINAGEM": "Jardinagem",
-  "LOGISTICA": "Logística",
-  "MARCENARIA": "Marcenaria",
-  "PINTURA": "Pintura",
-  "SINALIZACAO": "Sinalização",
-};
+window.TIPOS_ANTIGOS = [
+  { nome: "Civil", soma: "Manutenção Civil" },
+  { nome: "Hidraulica", soma: "Hidráulica" },
+  { nome: "Metalurgica" },
+  { nome: "Utensilio" },
+  { nome: "Vidraçaria" },
+  { nome: "Mobiliario" },
+  { nome: "Epi / Epc - Infra" },
+  { nome: "Eletrodomesticos", soma: "Eletrodoméstico" },
+  { nome: "Equipamentos", soma: "Equipamento" },
+  { nome: "Eletronicos" },
+  { nome: "Limpeza" },
+  { nome: "Jardinagem" },
+  { nome: "Logística" },
+  { nome: "Marcenaria" },
+  { nome: "Pintura" },
+  { nome: "Sinalização" },
+  { nome: "Vandalismo", soma: "Vandalismo" },
+  { nome: "Eletrica", soma: "Elétrica" },
+];

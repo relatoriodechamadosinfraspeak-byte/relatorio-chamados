@@ -219,6 +219,9 @@
 
   /* ---------- visão "Geral do ano" (Chamados por Local, SLA, Tipos) ---------- */
   const CAMPOS_NUM = ["abertos", "atendidos", "pendentes", "sla_ok", "sla_not", "sem_sla"];
+  // tipo antigo → tipo atual (só no Geral do ano)
+  const tipoNoGeral = (t) => { const a = (window.TIPOS_ANTIGOS || []).find((x) => x.nome === t); return a && a.soma ? a.soma : t; };
+  const ehMesAntigo = (tipos) => { const so = (window.TIPOS_ANTIGOS || []).filter((x) => !x.soma || x.soma !== x.nome).map((x) => x.nome); return Object.keys(tipos || {}).some((t) => so.includes(t) && !(window.TIPOS_SERVICO || []).includes(t)); };
   const mesesDoAno = (ano) => S.meses.filter((x) => x.ano === ano).sort((a, b) => a.mes - b.mes);
   async function locaisDoAno(ano) {
     const k = "G" + ano;
@@ -228,7 +231,7 @@
       (await locaisDe(ano, mm.mes)).forEach((l) => {
         const g = (mapa[l.local] = mapa[l.local] || { local: l.local, ordem: l.ordem, tipos: {}, ...Object.fromEntries(CAMPOS_NUM.map((c) => [c, 0])) });
         CAMPOS_NUM.forEach((c) => (g[c] += l[c] || 0));
-        Object.entries(l.tipos || {}).forEach(([t, v]) => (g.tipos[t] = (g.tipos[t] || 0) + (v || 0)));
+        Object.entries(l.tipos || {}).forEach(([t, v]) => { const k = tipoNoGeral(t); g.tipos[k] = (g.tipos[k] || 0) + (v || 0); });
         g.ordem = Math.min(g.ordem ?? 999, l.ordem ?? 999);
       });
     }
@@ -275,7 +278,7 @@
     for (const mm of mesesDoAno(m.ano)) {
       const ls = await locaisDe(m.ano, mm.mes), sm = (c) => ls.reduce((s2, l) => s2 + (l[c] || 0), 0);
       const r = { n: MESES[mm.mes - 1], ab: sm("abertos"), at: sm("atendidos"), pe: sm("pendentes"), ok: sm("sla_ok"), no: sm("sla_not") };
-      (tipos || []).forEach((t) => (r["t_" + t] = ls.reduce((s2, l) => s2 + ((l.tipos || {})[t] || 0), 0)));
+      (tipos || []).forEach((t) => (r["t_" + t] = ls.reduce((s2, l) => s2 + Object.entries(l.tipos || {}).reduce((s3, [k, v]) => s3 + (tipoNoGeral(k) === t ? v || 0 : 0), 0), 0)));
       r.tt = (tipos || []).reduce((s2, t) => s2 + r["t_" + t], 0);
       linhas.push(r);
     }
@@ -493,7 +496,10 @@
     const tot = Object.values(m.tipos || {}).reduce((s, v) => s + (v || 0), 0);
     const ordT = [...nomesTipos].sort((a, b) => (m.tipos[b] || 0) - (m.tipos[a] || 0));
     const mesUp = mesUpDe(m);
-    const ordemFixa = [...(window.TIPOS_SERVICO || []), ...nomesTipos.filter((t) => !(window.TIPOS_SERVICO || []).includes(t))].filter((t) => nomesTipos.includes(t) || (window.TIPOS_SERVICO || []).includes(t));
+    // mês com a classificação antiga (jan/fev): só os tipos antigos, na ordem da planilha enviada
+    const ordemFixa = !m.geral && ehMesAntigo(m.tipos)
+      ? [...(window.TIPOS_ANTIGOS || []).map((x) => x.nome).filter((t) => nomesTipos.includes(t)), ...nomesTipos.filter((t) => !(window.TIPOS_ANTIGOS || []).some((x) => x.nome === t))]
+      : [...(window.TIPOS_SERVICO || []), ...nomesTipos.filter((t) => !(window.TIPOS_SERVICO || []).includes(t))].filter((t) => nomesTipos.includes(t) || (window.TIPOS_SERVICO || []).includes(t));
     const locAZ = [...locais].sort((a, b) => a.local.localeCompare(b.local, "pt-BR"));
     const cartaoTipo = (l) => { const tt = ordemFixa.reduce((s2, t) => s2 + ((l.tipos || {})[t] || 0), 0);
       return cartaoQuadro(l.local, mesUp, [...ordemFixa.map((t) => [t, fmt((l.tipos || {})[t] || 0)]), ["Total", `<b>${fmt(tt)}</b>`, "loc-pct"]]); };
