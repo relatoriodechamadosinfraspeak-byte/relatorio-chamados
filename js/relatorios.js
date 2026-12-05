@@ -185,14 +185,31 @@
   }
 
   /* ================== 3) TIPOS DE SERVIÇO ================== */
-  function folhaTipos(m, locais, tiposLista) {
-    const f = novaFolha("landscape"), mesUp = m.geral ? `GERAL ${m.ano}` : MESES[m.mes - 1];
+  function folhaTipos(m, locais, tiposLista, consol) {
+    const f = novaFolha(consol ? "portrait" : "landscape"), mesUp = m.geral ? `GERAL ${m.ano}` : MESES[m.mes - 1];
     const idx = {}; locais.forEach((l) => (idx[l.local] = l));
     const tipos = tiposLista && tiposLista.length ? tiposLista : (window.TIPOS_SERVICO || []);
     const totTipos = {}; tipos.forEach((t) => (totTipos[t] = 0));
     locais.forEach((l) => tipos.forEach((t) => (totTipos[t] += (l.tipos || {})[t] || 0)));
     const extras = extrasDe(LAYOUT_TIPOS, locais, (l) => Object.values(l.tipos || {}).some((v) => v));
-    grade(f, LAYOUT_TIPOS, extras, (nome, r, c) => {
+    // modelo antigo: dois consolidados (principal com "Outros" + CONSOLIDADO "Outros")
+    const layout = consol ? { ...LAYOUT_TIPOS, quadros: [...LAYOUT_TIPOS.quadros, null, null, null, null, null, "CONSOLIDADO_OUTROS"] } : LAYOUT_TIPOS;
+    grade(f, layout, extras, (nome, r, c) => {
+      if (nome === "CONSOLIDADO" && consol) {
+        const totOut = consol.outros.reduce((s, t) => s + totTipos[t], 0);
+        const tt = tipos.reduce((s, t) => s + totTipos[t], 0);
+        return quadro(f, r - 1, c, "CONSOLIDADO", mesUp, [
+          ...consol.principal.map((t) => ({ rot: t, val: totTipos[t] })), { rot: "Outros", val: totOut, er: { b: 1 } },
+          { rot: "Total Chamados", val: tt, er: { b: 1, sz: 14, fill: COR.azulClaro } },
+        ], { fillTitulo: COR.total, estTitulo: { sz: 14, al: "right" } }) - 1;
+      }
+      if (nome === "CONSOLIDADO_OUTROS") {
+        const totOut = consol.outros.reduce((s, t) => s + totTipos[t], 0);
+        return quadro(f, r, c, 'CONSOLIDADO "Outros"', mesUp, [
+          ...consol.outros.map((t) => ({ rot: t, val: totTipos[t] })),
+          { rot: "Total Chamados", val: totOut, er: { b: 1, sz: 14, fill: COR.titulo } },
+        ], { fillTitulo: COR.titulo, estTitulo: { sz: 13, al: "right" } });
+      }
       if (nome === "CONSOLIDADO") {
         const tt = tipos.reduce((s, t) => s + totTipos[t], 0);
         // o consolidado começa uma linha acima, como no modelo
@@ -464,7 +481,7 @@
     const m = dados.mes;
     if (tipo === "locais") { f = folhaLocais(m, dados.locais); nome = `Relatorio - Chamados Indice de Atendimento - ${mm(m)}`; aba = m.geral ? `Geral ${m.ano}` : MESES_CAP[m.mes - 1]; }
     else if (tipo === "sla") { f = folhaSla(m, dados.locais); nome = `Relatorio - Chamados - SLA ${mm(m)}`; aba = m.geral ? `Geral ${m.ano}` : MESES_CAP[m.mes - 1]; }
-    else if (tipo === "tipos") { f = folhaTipos(m, dados.locais, dados.tipos); nome = `Relatorio - Chamados - Tipos Servicos - ${mm(m)}`; aba = m.geral ? `Geral ${m.ano}` : MESES_CAP[m.mes - 1]; }
+    else if (tipo === "tipos") { f = folhaTipos(m, dados.locais, dados.tipos, dados.consol); nome = `Relatorio - Chamados - Tipos Servicos - ${mm(m)}`; aba = m.geral ? `Geral ${m.ano}` : MESES_CAP[m.mes - 1]; }
     else if (tipo === "producao") { f = folhaProducao(m.ano, m.mes, dados.equipe, dados.itens); nome = `Produtividade ${dados.equipe} - ${MESES_CAP[m.mes - 1]} - ${m.ano}`; aba = `${MESES_CAP[m.mes - 1]} ${m.ano}`; }
     else if (tipo === "brt") { f = folhaBrt(m, dados.linha, dados.nomeLinha, dados.grupos, dados.estacoes, dados.tipos); nome = `Relatorio Chamados ${dados.nomeLinha} - ${mm(m)}`; aba = MESES_CAP[m.mes - 1]; }
     else if (tipo === "brtGeral") { f = folhaBrtGeral(dados); nome = m.geral ? `Relatorio Chamados Geral BRT - ${m.ano}` : `Relatorio Chamados Geral BRT - ${mm(m)}`; aba = m.geral ? `Geral ${m.ano}` : MESES_CAP[m.mes - 1]; }

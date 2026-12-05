@@ -270,3 +270,10 @@ window.TIPOS_ANTIGOS = [
   { nome: "Vandalismo", soma: "Vandalismo" },
   { nome: "Eletrica", soma: "Elétrica" },
 ];
+
+// Consolidados do modelo antigo (como no PDF): o principal, com a linha "Outros",
+// e o CONSOLIDADO "Outros" com o detalhe desses tipos. O total final soma os dois.
+window.CONSOLIDADO_ANTIGO = {
+  principal: ["Civil", "Hidraulica", "Eletrica", "Metalurgica", "Marcenaria", "Pintura", "Logística", "Jardinagem", "Vandalismo"],
+  outros: ["Utensilio", "Vidraçaria", "Mobiliario", "Epi / Epc - Infra", "Eletrodomesticos", "Equipamentos", "Eletronicos", "Limpeza", "Sinalização"],
+};

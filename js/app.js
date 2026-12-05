@@ -503,6 +503,21 @@
     const locAZ = [...locais].sort((a, b) => a.local.localeCompare(b.local, "pt-BR"));
     const cartaoTipo = (l) => { const tt = ordemFixa.reduce((s2, t) => s2 + ((l.tipos || {})[t] || 0), 0);
       return cartaoQuadro(l.local, mesUp, [...ordemFixa.map((t) => [t, fmt((l.tipos || {})[t] || 0)]), ["Total", `<b>${fmt(tt)}</b>`, "loc-pct"]]); };
+    // modelo antigo (jan/fev): dois consolidados, como no PDF — o principal (com a linha "Outros") e o "Outros"
+    const CA = window.CONSOLIDADO_ANTIGO;
+    let consolAntigo = "", consolRel = null;
+    if (!m.geral && ehMesAntigo(m.tipos) && CA) {
+      const v = (t) => m.tipos[t] || 0;
+      const princ = CA.principal.filter((t) => t in m.tipos), outr = CA.outros.filter((t) => t in m.tipos);
+      const resto = ordemFixa.filter((t) => !princ.includes(t) && !outr.includes(t)); // tipo que não está em nenhum dos dois
+      const totOutros = [...outr, ...resto].reduce((s2, t) => s2 + v(t), 0);
+      const caixa = (t, val, base) => `<div><span>${esc(t)}</span><b>${fmt(val)}</b><em>${fmtPct(pct(val, base), 1)}</em></div>`;
+      consolAntigo = `<div class="sub" style="margin:4px 0 6px"><b>CONSOLIDADO</b></div>
+        <div class="tipos-geral">${princ.map((t) => caixa(t, v(t), tot)).join("")}${caixa("Outros", totOutros, tot)}<div class="tg-total"><span>Total Chamados</span><b>${fmt(tot)}</b><em>100%</em></div></div>
+        <div class="sub" style="margin:14px 0 6px"><b>CONSOLIDADO "OUTROS"</b> — detalhe da linha "Outros" acima</div>
+        <div class="tipos-geral">${[...outr, ...resto].map((t) => caixa(t, v(t), totOutros)).join("")}<div class="tg-total"><span>Total Chamados</span><b>${fmt(totOutros)}</b><em>${fmtPct(pct(totOutros, tot), 1)} do total</em></div></div>`;
+      consolRel = { principal: princ, outros: [...outr, ...resto] };
+    }
     conteudo.innerHTML = `<div class="cabecalho-pag"><h2>Tipos de Serviço — ${nomeMes(m.ano, m.mes)}</h2>
         <div class="modos sem-imprimir" style="margin:0"><button class="modo ${S.tipCartoes === false ? "" : "ativa"}" id="tipVerCart">▦ Mostrar cartões</button><button class="modo ${S.tipCartoes === false ? "ativa" : ""}" id="tipOcCart">Ocultar cartões</button></div>
         <button class="sem-imprimir" data-rel="pdf" title="Relatório no formato da planilha mensal">📄 Relatório PDF</button><button class="sem-imprimir" data-rel="xlsx" title="Relatório no formato da planilha mensal">📊 Relatório Excel</button>
@@ -511,7 +526,7 @@
         ${botaoQuadros()}</div>
       <div class="loc-geral">
         <div class="loc-geral-tit">TIPOS DE SERVIÇO — ${m.geral ? `GERAL ${m.ano}` : `GERAL — ${mesUp}/${m.ano}`}${m.geral ? ` <span style="font-weight:400">· soma de ${m.nMeses} ${m.nMeses === 1 ? "mês" : "meses"}</span>` : ""}</div>
-        <div class="tipos-geral">${ordemFixa.map((t) => `<div><span>${esc(t)}</span><b>${fmt(m.tipos[t] || 0)}</b><em>${fmtPct(pct(m.tipos[t] || 0, tot), 1)}</em></div>`).join("")}<div class="tg-total"><span>Total</span><b>${fmt(tot)}</b><em>100%</em></div></div>
+        ${consolAntigo ? consolAntigo : `<div class="tipos-geral">${ordemFixa.map((t) => `<div><span>${esc(t)}</span><b>${fmt(m.tipos[t] || 0)}</b><em>${fmtPct(pct(m.tipos[t] || 0, tot), 1)}</em></div>`).join("")}<div class="tg-total"><span>Total</span><b>${fmt(tot)}</b><em>100%</em></div></div>`}
       </div>
       <div class="loc-grade ${S.tipCartoes === false ? "oculto" : ""}" id="tipCartoes" style="margin-bottom:18px">${locAZ.map(cartaoTipo).join("")}</div>
       <div class="grade g2">
@@ -519,7 +534,7 @@
         <div class="cartao"><h3>Participação</h3><div class="sub">% de cada tipo no total</div><div id="tabT"></div></div>
       </div>
       <div class="cartao" style="margin-top:18px"><h3>Tipos de serviço por local</h3><div class="sub">Quanto mais escura a célula, mais chamados</div><div id="matriz"></div></div>`;
-    ligarRelatorios("tipos", async () => ({ mes: m, locais: await locaisDe(m.ano, m.mes), tipos: ordemFixa }));
+    ligarRelatorios("tipos", async () => ({ mes: m, locais: await locaisDe(m.ano, m.mes), tipos: ordemFixa, consol: consolRel }));
     if (m.geral) await quadroMesAMes(m, "tipos", ordemFixa);
     mostrarFonte(m);
     $("#tipVerCart").onclick = () => { S.tipCartoes = true; $("#tipCartoes").classList.remove("oculto"); $("#tipVerCart").classList.add("ativa"); $("#tipOcCart").classList.remove("ativa"); };
