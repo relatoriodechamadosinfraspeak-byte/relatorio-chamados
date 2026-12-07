@@ -868,7 +868,8 @@
     let html = `<div class="cabecalho-pag"><h2>Chamados por Estação — Geral BRT${m ? ` — ${rotulo}` : ""}</h2>${botoesBrt("GERAL")}
       ${S.adm ? '<button class="primario sem-imprimir" id="brtIrImportar">⬆ Importar planilha / Atualizar dados</button>' : ""}
       ${lista.length ? `<label>Mês: <select id="bMes">${anos.map((a) => `<option value="A${a}" ${S.brtMesG === "A" + a ? "selected" : ""}>📊 Geral ${a} (todos os meses)</option>`).join("")}${[...lista].reverse().map((x) => `<option value="${chave(x.ano, x.mes)}" ${S.brtMesG === chave(x.ano, x.mes) ? "selected" : ""}>${nomeMes(x.ano, x.mes)}</option>`).join("")}</select></label>
-      <button class="sem-imprimir" data-rel="pdf">📄 Relatório PDF</button><button class="sem-imprimir" data-rel="xlsx">📊 Relatório Excel</button><button class="sem-imprimir" id="csvBrtG">⬇ Baixar (CSV)</button>` : ""}</div>`;
+      <button class="sem-imprimir" data-rel="pdf">📄 Relatório PDF</button><button class="sem-imprimir" data-rel="xlsx">📊 Relatório Excel</button><button class="sem-imprimir" id="csvBrtG">⬇ Baixar (CSV)</button>
+      <button class="sem-imprimir" data-relbrt="docx" title="Relatório consolidado de manutenção, em texto">📝 Relatório consolidado (Word)</button><button class="sem-imprimir" data-relbrt="pdf" title="Relatório consolidado de manutenção, em texto">📝 Relatório consolidado (PDF)</button>` : ""}</div>`;
     if (!m) { conteudo.innerHTML = html + '<div class="cartao vazio"><div class="grande">Ainda não há dados dos BRT</div></div>'; ligarBotoesBrt(); return; }
     const mesUp = m.geral ? `GERAL ${m.ano}` : MESES[m.mes - 1].toUpperCase() + "/" + m.ano;
     // tipos do mês (soma dos dois eixos)
@@ -909,6 +910,36 @@
     $("#csvBrtG").onclick = () => baixarCSV(`brt_geral_${m.ano}.csv`, ["Mês", ...chaves.map((k) => LIN[k].nome), "Total"], linhasCsv);
     ligarRelatorios("brtGeral", () => ({ mes: m, rotulo: mesUp, nomes: chaves.map((k) => LIN[k].nome), meses: doAno.map((x) => ({ mes: x.mes, vals: chaves.map((k) => totL(x, k)) })),
       tipos: tipos.map((t) => ({ t, vals: chaves.map((k) => porTipo(k, t)) })), grupos: grupos.map((g) => ({ t: g.titulo, linha: g.linha, v: g.v })) }));
+    // Relatório consolidado de manutenção (texto, Word/PDF) — detalhe pelos chamados do sistema
+    document.querySelectorAll("[data-relbrt]").forEach((b) => (b.onclick = async () => {
+      const txt = b.textContent; b.disabled = true; b.textContent = "Gerando…";
+      try {
+        const escopo = m.geral ? doAno : [lista.find((x) => x.ano === m.ano && x.mes === m.mes)].filter(Boolean);
+        const tiposR = {}; let totalR = 0; const semDetalhe = [];
+        for (const x of escopo) {
+          const doSistema = chaves.some((k) => x.linhas[k] && x.linhas[k].fonte === "sistema");
+          if (doSistema) {
+            const d = BRT.detalharChamados(await chamadosDe(x.ano, x.mes));
+            Object.entries(d.tipos).forEach(([t, g]) => { const a = (tiposR[t] = tiposR[t] || { total: 0, sub: {} }); a.total += g.total; Object.entries(g.sub).forEach(([sb, q]) => (a.sub[sb] = (a.sub[sb] || 0) + q)); });
+            totalR += d.total;
+          } else {
+            semDetalhe.push(MESES[x.mes - 1]);
+            chaves.forEach((k) => { const l = x.linhas[k]; if (!l) return; Object.values(l.estacoes).forEach((o) => Object.entries(o).forEach(([t, q]) => { if (!q) return; const a = (tiposR[t] = tiposR[t] || { total: 0, sub: {} }); a.total += q; totalR += q; })); });
+          }
+        }
+        const nm = RelatorioBRT.MESES;
+        const rotulo = m.geral
+          ? { titulo: `Ano de ${m.ano}${doAno.length ? ` (${nm[doAno[0].mes - 1]} a ${nm[doAno[doAno.length - 1].mes - 1]})` : ""}`, durante: `durante o ano de ${m.ano}`, no: `no ano de ${m.ano}` }
+          : { titulo: `Mês de ${nm[m.mes - 1].replace(/^\w/, (c) => c.toUpperCase())} de ${m.ano}`, durante: `durante o mês de ${nm[m.mes - 1]} de ${m.ano}`, no: `no mês de ${nm[m.mes - 1]} de ${m.ano}` };
+        const detalhado = semDetalhe.length === 0;
+        const nota = !detalhado ? (m.geral && semDetalhe.length < escopo.length
+          ? `Observação: o detalhamento por serviço considera apenas os meses com a planilha de chamados importada; ${semDetalhe.join(", ")} entraram somente com os totais por tipo de serviço (planilha BRT).`
+          : `Observação: este período foi importado pela planilha BRT, que traz apenas os totais por tipo de serviço; por isso o relatório não detalha os serviços de cada tipo.`) : null;
+        await RelatorioBRT.gerar(b.dataset.relbrt, { rotulo, rotuloRodape: m.geral ? String(m.ano) : `${nm[m.mes - 1].replace(/^\w/, (c) => c.toUpperCase())} de ${m.ano}`, tipos: tiposR, total: totalR, detalhado: detalhado || (m.geral && semDetalhe.length < escopo.length), nota },
+          `Relatorio Consolidado Manutencao Estacoes BRT Norte Sul e Leste Oeste - ${m.geral ? m.ano : nm[m.mes - 1].replace(/^\w/, (c) => c.toUpperCase()) + " " + m.ano}`);
+      } catch (err) { console.error(err); alert("Não foi possível gerar o relatório: " + err.message); }
+      finally { b.disabled = false; b.textContent = txt; }
+    }));
     $("#bMes").onchange = (e) => { const v = e.target.value; S.brtMesG = v.startsWith("A") ? v : +v; if (!v.startsWith("A")) S.brtMes = +v; rBrt(); };
     ligarBotoesBrt();
     if (S.adm) admBrt([], false);

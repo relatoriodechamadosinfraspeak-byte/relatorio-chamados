@@ -53,6 +53,23 @@
     return { dados: r, total: n };
   }
 
+  /* detalhe por tipo e subtipo (3º pedaço do Tipo: "… - Elétrica - Quadros Elétricos"), os dois eixos juntos */
+  function detalharChamados(chamados) {
+    const r = {};
+    let n = 0;
+    (chamados || []).forEach((c) => {
+      if (Parser.situacao(c.estado) !== "atendido") return;
+      if (c.escopo && !String(c.escopo).split(",").includes("tipos")) return;
+      if (!localDe(c.edificio)) return;
+      const t = c.servico || Parser.tipoServico?.(c.tipo);
+      const partes = String(c.tipo || "").split(" - ").map((x) => x.trim()).filter(Boolean);
+      const sub = partes.length >= 3 ? partes.slice(2).join(" - ") : "";
+      const g = (r[t] = r[t] || { total: 0, sub: {} });
+      g.total++; g.sub[sub] = (g.sub[sub] || 0) + 1; n++;
+    });
+    return { tipos: r, total: n };
+  }
+
   /* lê uma planilha BRT antiga (uma aba por mês) */
   // mês mais citado nos cabeçalhos dos quadros (para planilhas de um mês só)
   function mesDosQuadros(g) {
@@ -156,5 +173,5 @@
     return gs.filter((g) => g.nomes.length);
   }
 
-  window.BRT = { grupos, localDe, tipoDe, contarChamados, lerPlanilha, paraGravar, deGravadas, chaveTxt };
+  window.BRT = { grupos, detalharChamados, localDe, tipoDe, contarChamados, lerPlanilha, paraGravar, deGravadas, chaveTxt };
 })();

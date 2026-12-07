@@ -519,5 +519,5 @@
     else baixarBlob(xlsxBytes(f, aba), nome + ".xlsx");
   }
 
-  window.Relatorios = { gerar, _folhas: { folhaLocais, folhaSla, folhaTipos, folhaProducao, folhaBrt }, _xlsxBytes: xlsxBytes, _pdfBytes: pdfBytes };
+  window.Relatorios = { gerar, zip, baixarBlob, carregarPdfLib, _folhas: { folhaLocais, folhaSla, folhaTipos, folhaProducao, folhaBrt }, _xlsxBytes: xlsxBytes, _pdfBytes: pdfBytes };
 })();
