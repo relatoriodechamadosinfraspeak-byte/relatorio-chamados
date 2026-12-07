@@ -869,6 +869,7 @@
       ${S.adm ? '<button class="primario sem-imprimir" id="brtIrImportar">⬆ Importar planilha / Atualizar dados</button>' : ""}
       ${lista.length ? `<label>Mês: <select id="bMes">${anos.map((a) => `<option value="A${a}" ${S.brtMesG === "A" + a ? "selected" : ""}>📊 Geral ${a} (todos os meses)</option>`).join("")}${[...lista].reverse().map((x) => `<option value="${chave(x.ano, x.mes)}" ${S.brtMesG === chave(x.ano, x.mes) ? "selected" : ""}>${nomeMes(x.ano, x.mes)}</option>`).join("")}</select></label>
       <button class="sem-imprimir" data-rel="pdf">📄 Relatório PDF</button><button class="sem-imprimir" data-rel="xlsx">📊 Relatório Excel</button><button class="sem-imprimir" id="csvBrtG">⬇ Baixar (CSV)</button>
+      <button class="sem-imprimir" data-relcg="pdf" title="Quadros de todas as estações dos dois BRT + consolidados">📄 Consolidado Geral (PDF)</button><button class="sem-imprimir" data-relcg="xlsx" title="Quadros de todas as estações dos dois BRT + consolidados">📊 Consolidado Geral (Excel)</button>
       <button class="sem-imprimir" data-relbrt="docx" title="Relatório consolidado de manutenção, em texto">📝 Relatório consolidado (Word)</button><button class="sem-imprimir" data-relbrt="pdf" title="Relatório consolidado de manutenção, em texto">📝 Relatório consolidado (PDF)</button>` : ""}</div>`;
     if (!m) { conteudo.innerHTML = html + '<div class="cartao vazio"><div class="grande">Ainda não há dados dos BRT</div></div>'; ligarBotoesBrt(); return; }
     const mesUp = m.geral ? `GERAL ${m.ano}` : MESES[m.mes - 1].toUpperCase() + "/" + m.ano;
@@ -910,6 +911,17 @@
     $("#csvBrtG").onclick = () => baixarCSV(`brt_geral_${m.ano}.csv`, ["Mês", ...chaves.map((k) => LIN[k].nome), "Total"], linhasCsv);
     ligarRelatorios("brtGeral", () => ({ mes: m, rotulo: mesUp, nomes: chaves.map((k) => LIN[k].nome), meses: doAno.map((x) => ({ mes: x.mes, vals: chaves.map((k) => totL(x, k)) })),
       tipos: tipos.map((t) => ({ t, vals: chaves.map((k) => porTipo(k, t)) })), grupos: grupos.map((g) => ({ t: g.titulo, linha: g.linha, v: g.v })) }));
+    // "Consolidado Geral - Mês": quadros de todas as estações dos dois BRT (Norte-Sul primeiro, como no modelo)
+    document.querySelectorAll("[data-relcg]").forEach((b) => (b.onclick = async () => {
+      const txt = b.textContent; b.disabled = true; b.textContent = "Gerando…";
+      try {
+        const ordem = [...chaves].sort((a, c) => (/norte/i.test(LIN[a].nome) ? -1 : 0) - (/norte/i.test(LIN[c].nome) ? -1 : 0));
+        const linhasCg = ordem.filter((k) => m.linhas[k]).map((k) => { const est = m.linhas[k].estacoes;
+          return { nome: LIN[k].nome, estacoes: est, grupos: BRT.grupos(k, Object.keys(est).filter((n) => Object.values(est[n] || {}).some((v) => v))) }; });
+        await Relatorios.gerar("brtConsolidado", b.dataset.relcg, { mes: m, linhas: linhasCg, tipos });
+      } catch (err) { console.error(err); alert("Não foi possível gerar o relatório: " + err.message); }
+      finally { b.disabled = false; b.textContent = txt; }
+    }));
     // Relatório consolidado de manutenção (texto, Word/PDF) — detalhe pelos chamados do sistema
     document.querySelectorAll("[data-relbrt]").forEach((b) => (b.onclick = async () => {
       const txt = b.textContent; b.disabled = true; b.textContent = "Gerando…";

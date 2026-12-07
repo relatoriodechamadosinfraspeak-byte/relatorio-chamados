@@ -58,6 +58,7 @@
     verdeEsc: "548235", verdeClaro: "A9D08E", azulClaro: "BDD7EE", azulCab: "8EA9DB",
   };
 
+  const MESES_CAP = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
   const MESES = ["JANEIRO", "FEVEREIRO", "MARÇO", "ABRIL", "MAIO", "JUNHO", "JULHO", "AGOSTO", "SETEMBRO", "OUTUBRO", "NOVEMBRO", "DEZEMBRO"];
   const pctNum = (a, b) => (b ? a / b : 0);
 
@@ -227,48 +228,71 @@
 
   /* ================== 5) ESTAÇÕES BRT ================== */
   /* modelo "Relatório de Manutenção - BRT": 2 colunas de quadros, folha em pé,
-     cada quadro com "TIPOS DE SERVIÇO" em cima e o total do local ao lado */
-  function folhaBrt(m, linha, nomeLinha, grupos, estacoes, tipos) {
-    const f = novaFolha("portrait"), mesUp = m.geral ? `GERAL ${m.ano}` : MESES[m.mes - 1];
-    const nomes = grupos.flatMap((g) => g.nomes);
-    const lista = [...nomes, "CONSOLIDADO"];
-    const porColuna = Math.ceil(lista.length / 2);
-    const colunas = [lista.slice(0, porColuna), lista.slice(porColuna)]; // desce a 1ª coluna, depois a 2ª
-    const nT = tipos.length;
-    const passo = nT + 4; // TIPOS DE SERVIÇO + cabeçalho + tipos (+TOTAL no consolidado) + 2 linhas de espaço
-    const totLocal = (n) => tipos.reduce((s2, t) => s2 + ((estacoes[n] || {})[t] || 0), 0);
-    const totT = {}; tipos.forEach((t) => (totT[t] = 0));
-    Object.values(estacoes).forEach((o) => tipos.forEach((t) => (totT[t] += o[t] || 0)));
+     cada quadro com "TIPOS DE SERVIÇO" em cima. Blocos: {nome, valores:{tipo:n}, rotulo?, consol?} */
+  function folhaQuadrosBrt(titulo, mesUp, tipos, blocos, finais, lado) {
+    const f = novaFolha("portrait");
+    const passo = tipos.length + 5; // rótulo + cabeçalho + tipos + TOTAL (consolidado) + 2 de espaço
     const bdq = (i, n, lado) => ({ t: i === 0 ? "medium" : "thin", b: i === n - 1 ? "medium" : "thin", l: lado === 0 ? "medium" : "thin", r: lado === 1 ? "medium" : "thin" });
-    function bloco(nome, r, c) {
-      const consol = nome === "CONSOLIDADO";
-      if (!consol) {
-        for (let k = 0; k < 2; k++) por(f, r, c + k, k === 0 ? "TIPOS DE SERVIÇO" : "", { b: 1, sz: 14, al: "center", bd: { t: "medium", b: "medium", l: k === 0 ? "medium" : null, r: k === 1 ? "medium" : null } });
+    function bloco(b, r, c) {
+      const consol = !!b.consol;
+      const rotulo = b.rotulo === undefined ? (consol ? null : "TIPOS DE SERVIÇO") : b.rotulo;
+      if (rotulo) {
+        for (let k = 0; k < 2; k++) por(f, r, c + k, k === 0 ? rotulo : "", { b: 1, sz: 14, al: "center", bd: { t: "medium", b: "medium", l: k === 0 ? "medium" : null, r: k === 1 ? "medium" : null } });
         f.merges.push([r, c, r, c + 1]); f.alt[r] = 19.5;
       }
-      const rc = consol ? r : r + 1;
-      por(f, rc, c, consol ? "CONSOLIDADO" : nome.toUpperCase(), { b: 1, sz: 12, al: "center", fill: consol ? COR.total : null, bd: { t: "medium", b: "medium", l: "medium", r: "medium" } });
+      const rc = r + 1;
+      por(f, rc, c, consol ? "CONSOLIDADO" : b.nome.toUpperCase(), { b: 1, sz: 12, al: "center", fill: consol ? COR.total : null, bd: { t: "medium", b: "medium", l: "medium", r: "medium" } });
       por(f, rc, c + 1, mesUp, { b: 1, sz: 12, al: "center", fill: COR.verde, cor: COR.branco, bd: { t: "medium", b: "medium", l: "medium", r: "medium" } });
       f.alt[rc] = 16.5;
-      const linhas = tipos.map((t) => [t, consol ? totT[t] : (estacoes[nome] || {})[t] || 0]);
-      if (consol) linhas.push(["TOTAL", tipos.reduce((s2, t) => s2 + totT[t], 0)]);
+      const linhas = tipos.map((t) => [t, (b.valores || {})[t] || 0]);
+      if (consol) linhas.push(["TOTAL", tipos.reduce((s2, t) => s2 + ((b.valores || {})[t] || 0), 0)]);
       linhas.forEach(([rot, v], i) => {
         const ult = consol && i === linhas.length - 1;
-        por(f, rc + 1 + i, c, rot, { sz: ult ? 12 : 12, b: ult ? 1 : 0, i: ult ? 0 : 1, al: "right", fill: ult ? COR.azulClaro : null, bd: bdq(i, linhas.length, 0) });
+        por(f, rc + 1 + i, c, rot, { sz: 12, b: ult ? 1 : 0, i: ult ? 0 : 1, al: "right", fill: ult ? COR.azulClaro : null, bd: bdq(i, linhas.length, 0) });
         por(f, rc + 1 + i, c + 1, v, { sz: 11, b: ult ? 1 : 0, al: "center", bd: bdq(i, linhas.length, 1) });
       });
     }
-    // título
-    for (let c = 2; c <= 6; c++) por(f, 2, c, c === 2 ? `TERMINAIS E ESTAÇÕES ${nomeLinha.toUpperCase().replace(/\s*-\s*/, " / ")}` : "", { b: 1, sz: 18, al: "center", fill: COR.titulo, bd: { t: "medium", b: "medium", l: c === 2 ? "medium" : null, r: c === 6 ? "medium" : null } });
+    for (let c = 2; c <= 6; c++) por(f, 2, c, c === 2 ? titulo : "", { b: 1, sz: 18, al: "center", fill: COR.titulo, bd: { t: "medium", b: "medium", l: c === 2 ? "medium" : null, r: c === 6 ? "medium" : null } });
     f.merges.push([2, 2, 2, 6]); f.alt[2] = 37.5;
     const r0 = 3;
-    colunas.forEach((col, ci) => col.forEach((nome, k) => bloco(nome, r0 + k * passo, 2 + ci * 3)));
-    // quebra de página a cada 8 linhas de quadros (como no modelo)
-    const nPag = Math.ceil(porColuna / 8), porPag = Math.ceil(porColuna / nPag); // páginas equilibradas (até 8 linhas de quadros)
-    for (let k = porPag; k < porColuna; k += porPag) f.quebras.push(r0 + k * passo - 1);
-    f.larg = { 1: 7.3, 2: Math.max(30, ...nomes.map((n) => larguraTexto(n.toUpperCase(), 12))), 3: 14, 4: 4, 5: Math.max(30, ...nomes.map((n) => larguraTexto(n.toUpperCase(), 12))), 6: 14 };
+    // quadros dos locais: desce a 1ª coluna, depois a 2ª
+    const porColuna = Math.ceil(blocos.length / 2);
+    if (lado) blocos.forEach((b, k) => bloco(b, r0 + Math.floor(k / 2) * passo, 2 + (k % 2) * 3)); // lado a lado, na ordem da lista
+    else [blocos.slice(0, porColuna), blocos.slice(porColuna)].forEach((col, ci) => col.forEach((b, k) => bloco(b, r0 + k * passo, 2 + ci * 3)));
+    // consolidados no fim, lado a lado
+    const fin = finais || [];
+    for (let k = 0; k < fin.length; k++) bloco(fin[k], r0 + (porColuna + Math.floor(k / 2)) * passo, 2 + (k % 2) * 3);
+    const linhasQuadro = porColuna + Math.ceil(fin.length / 2);
+    const nPag = Math.ceil(linhasQuadro / 7), porPag = Math.ceil(linhasQuadro / nPag); // páginas equilibradas
+    for (let k = porPag; k < linhasQuadro; k += porPag) f.quebras.push(r0 + k * passo - 1);
+    const larg = Math.max(30, ...blocos.concat(fin).map((b) => larguraTexto(String(b.nome || "").toUpperCase(), 12)), ...fin.map((b) => larguraTexto(b.rotulo || "", 14)));
+    f.larg = { 1: 7.3, 2: larg, 3: 14, 4: 4, 5: larg, 6: 14 };
     f.paginar = f.quebras.length > 0;
     return f;
+  }
+  const somaTipos = (estacoes, tipos) => { const o = {}; tipos.forEach((t) => (o[t] = 0)); Object.values(estacoes || {}).forEach((x) => tipos.forEach((t) => (o[t] += x[t] || 0))); return o; };
+  const mesUpBrt = (m) => (m.geral ? `GERAL ${m.ano}` : MESES[m.mes - 1]);
+
+  function folhaBrt(m, linha, nomeLinha, grupos, estacoes, tipos) {
+    const nomes = grupos.flatMap((g) => g.nomes);
+    const blocos = nomes.map((n) => ({ nome: n, valores: estacoes[n] || {} }));
+    blocos.push({ consol: true, valores: somaTipos(estacoes, tipos) });
+    return folhaQuadrosBrt(`TERMINAIS E ESTAÇÕES ${nomeLinha.toUpperCase().replace(/\s*-\s*/, " / ")}`, mesUpBrt(m), tipos, blocos, []);
+  }
+
+  /* "Consolidado Geral - Mês": os dois BRT no mesmo relatório + consolidado de cada um e o geral */
+  function folhaBrtConsolidado(m, linhas, tipos) {
+    const blocos = [], finais = [], geral = {};
+    tipos.forEach((t) => (geral[t] = 0));
+    linhas.forEach((L) => {
+      L.grupos.flatMap((g) => g.nomes).forEach((n) => blocos.push({ nome: n, valores: L.estacoes[n] || {} }));
+      const v = somaTipos(L.estacoes, tipos);
+      tipos.forEach((t) => (geral[t] += v[t]));
+      finais.push({ consol: true, rotulo: L.nome.toUpperCase(), valores: v });
+    });
+    finais.push({ consol: true, rotulo: "GERAL (OS DOIS BRT)", valores: geral });
+    const mesNome = m.geral ? `Geral ${m.ano}` : MESES_CAP[m.mes - 1];
+    return folhaQuadrosBrt(`Consolidado Geral - ${mesNome}`, mesUpBrt(m), tipos, blocos, finais, true);
   }
 
   /* ================== 6) GERAL BRT (os dois eixos) ================== */
@@ -394,11 +418,22 @@
     for (let c = 1; c <= f.maxC; c++) cols += `<col min="${c}" max="${c}" width="${(f.larg[c] || 9).toFixed(2)}" customWidth="1"/>`;
     const merges = f.merges.length ? `<mergeCells count="${f.merges.length}">${f.merges.map(([r1, c1, r2, c2]) => `<mergeCell ref="${colLetra(c1)}${r1}:${colLetra(c2)}${r2}"/>`).join("")}</mergeCells>` : "";
     const ultima = colLetra(f.maxC + 1) + (f.maxR + 1);
+    // com várias páginas: escala fixa para cada trecho entre as quebras caber numa folha A4 (margens 0,25"/0,5")
+    let escalaXlsx = 0;
+    if (f.paginar) {
+      const [pw, ph] = f.orientacao === "landscape" ? [841.89, 595.28] : [595.28, 841.89];
+      let W = 0; for (let c = 1; c <= f.maxC; c++) W += ((f.larg[c] || 9) * 7 + 5) * 0.75;
+      const alt = (r) => f.alt[r] || 15;
+      const cortes = [0, ...[...f.quebras].sort((x, y) => x - y), f.maxR];
+      let H = 0;
+      for (let k = 1; k < cortes.length; k++) { let h = 0; for (let r = cortes[k - 1] + 1; r <= cortes[k]; r++) h += alt(r); H = Math.max(H, h); }
+      escalaXlsx = Math.max(10, Math.min(100, Math.floor(Math.min((pw - 36) / W, (ph - 72 - 30) / H) * 100)));
+    }
     // quebras de página do Excel nos mesmos pontos do PDF
     let quebrasXlsx = "";
     if (f.paginar && f.quebras.length) quebrasXlsx = `<rowBreaks count="${f.quebras.length}" manualBreakCount="${f.quebras.length}">${f.quebras.map((b) => `<brk id="${b}" max="16383" man="1"/>`).join("")}</rowBreaks>`;
     const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:${colLetra(f.maxC)}${f.maxR}"/><sheetViews><sheetView showGridLines="0" workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>${cols}</cols><sheetData>${sheetData}</sheetData>${merges}<printOptions horizontalCentered="1"/><pageMargins left="0.25" right="0.25" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="${f.orientacao}" fitToWidth="1" fitToHeight="${f.paginar ? 0 : 1}"/>${quebrasXlsx}</worksheet>`;
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetPr><pageSetUpPr fitToPage="${escalaXlsx ? 0 : 1}"/></sheetPr><dimension ref="A1:${colLetra(f.maxC)}${f.maxR}"/><sheetViews><sheetView showGridLines="0" workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>${cols}</cols><sheetData>${sheetData}</sheetData>${merges}<printOptions horizontalCentered="1"/><pageMargins left="0.25" right="0.25" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="${f.orientacao}" ${escalaXlsx ? `scale="${escalaXlsx}"` : `fitToWidth="1" fitToHeight="1"`}/>${quebrasXlsx}</worksheet>`;
     const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="&quot;R$&quot;\ #,##0.00"/></numFmts><fonts count="${fonts.length}">${fonts.join("")}</fonts><fills count="${fills.length}">${fills.join("")}</fills><borders count="${borders.length}">${borders.join("")}</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${xfs.length}">${xfs.join("")}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
     const aba = xmlEsc(String(nomeAba || "Relatório").replace(/[\\/?*[\]:]/g, " ").slice(0, 31));
@@ -533,7 +568,6 @@
   }
 
   /* ================== API ================== */
-  const MESES_CAP = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
   const mm = (m) => (m.geral ? "Geral-" + m.ano : String(m.mes).padStart(2, "0") + "-" + m.ano);
   async function gerar(tipo, formato, dados) {
     let f, nome, aba;
@@ -543,6 +577,7 @@
     else if (tipo === "tipos") { f = folhaTipos(m, dados.locais, dados.tipos, dados.consol); nome = `Relatorio - Chamados - Tipos Servicos - ${mm(m)}`; aba = m.geral ? `Geral ${m.ano}` : MESES_CAP[m.mes - 1]; }
     else if (tipo === "producao") { f = folhaProducao(m.ano, m.mes, dados.equipe, dados.itens); nome = `Produtividade ${dados.equipe} - ${MESES_CAP[m.mes - 1]} - ${m.ano}`; aba = `${MESES_CAP[m.mes - 1]} ${m.ano}`; }
     else if (tipo === "brt") { f = folhaBrt(m, dados.linha, dados.nomeLinha, dados.grupos, dados.estacoes, dados.tipos); nome = `Relatorio Chamados ${dados.nomeLinha} - ${mm(m)}`; aba = MESES_CAP[m.mes - 1]; }
+    else if (tipo === "brtConsolidado") { f = folhaBrtConsolidado(m, dados.linhas, dados.tipos); nome = `Consolidado Geral - ${m.geral ? "Geral " + m.ano : MESES_CAP[m.mes - 1]}`; aba = m.geral ? `Geral ${m.ano}` : MESES_CAP[m.mes - 1]; }
     else if (tipo === "estoque") { f = folhaEstoque(dados); nome = `Estoque CIMI - Entrada Saida Saldo - ${dados.arq}`; aba = "Estoque"; }
     else if (tipo === "brtGeral") { f = folhaBrtGeral(dados); nome = m.geral ? `Relatorio Chamados Geral BRT - ${m.ano}` : `Relatorio Chamados Geral BRT - ${mm(m)}`; aba = m.geral ? `Geral ${m.ano}` : MESES_CAP[m.mes - 1]; }
     else throw new Error("Relatório desconhecido");
