@@ -63,7 +63,7 @@
 
   /* ============ modelo de planilha (usado pelo PDF e pelo Excel) ============ */
   function novaFolha(orientacao) {
-    return { orientacao, cel: {}, merges: [], larg: {}, alt: {}, maxR: 1, maxC: 1 };
+    return { orientacao, cel: {}, merges: [], larg: {}, alt: {}, maxR: 1, maxC: 1, quebras: [], paginar: false };
   }
   function por(f, r, c, v, e) {
     f.cel[r + ":" + c] = { v, e: e || {} };
@@ -226,32 +226,48 @@
   }
 
   /* ================== 5) ESTAÇÕES BRT ================== */
+  /* modelo "Relatório de Manutenção - BRT": 2 colunas de quadros, folha em pé,
+     cada quadro com "TIPOS DE SERVIÇO" em cima e o total do local ao lado */
   function folhaBrt(m, linha, nomeLinha, grupos, estacoes, tipos) {
     const f = novaFolha("portrait"), mesUp = m.geral ? `GERAL ${m.ano}` : MESES[m.mes - 1];
-    // cada grupo (terminal + suas estações) começa numa linha nova
-    const colunas = 4;
-    const quadros = [];
-    grupos.forEach((g) => {
-      while (quadros.length % colunas) quadros.push(null);
-      quadros.push(...g.nomes);
-    });
-    if (quadros.length % colunas === 0) quadros.push(null, null, null);
-    else while (quadros.length % colunas !== colunas - 1) quadros.push(null);
-    quadros.push("CONSOLIDADO");
-    const layout = { colunas, quadros, rotulos: {} };
+    const nomes = grupos.flatMap((g) => g.nomes);
+    const lista = [...nomes, "CONSOLIDADO"];
+    const porColuna = Math.ceil(lista.length / 2);
+    const colunas = [lista.slice(0, porColuna), lista.slice(porColuna)]; // desce a 1ª coluna, depois a 2ª
+    const nT = tipos.length;
+    const passo = nT + 4; // TIPOS DE SERVIÇO + cabeçalho + tipos (+TOTAL no consolidado) + 2 linhas de espaço
+    const totLocal = (n) => tipos.reduce((s2, t) => s2 + ((estacoes[n] || {})[t] || 0), 0);
     const totT = {}; tipos.forEach((t) => (totT[t] = 0));
     Object.values(estacoes).forEach((o) => tipos.forEach((t) => (totT[t] += o[t] || 0)));
-    grade(f, layout, [], (nome, r, c) => {
-      if (nome === "CONSOLIDADO") {
-        const tt = tipos.reduce((s, t) => s + totT[t], 0);
-        return quadro(f, r, c, "CONSOLIDADO", mesUp, [...tipos.map((t) => ({ rot: t, val: totT[t] })), { rot: "TOTAL", val: tt, er: { b: 1, sz: 14, fill: COR.azulClaro }, ev: { b: 1 } }],
-          { fillTitulo: COR.total });
+    const bdq = (i, n, lado) => ({ t: i === 0 ? "medium" : "thin", b: i === n - 1 ? "medium" : "thin", l: lado === 0 ? "medium" : "thin", r: lado === 1 ? "medium" : "thin" });
+    function bloco(nome, r, c) {
+      const consol = nome === "CONSOLIDADO";
+      if (!consol) {
+        for (let k = 0; k < 2; k++) por(f, r, c + k, k === 0 ? "TIPOS DE SERVIÇO" : "", { b: 1, sz: 14, al: "center", bd: { t: "medium", b: "medium", l: k === 0 ? "medium" : null, r: k === 1 ? "medium" : null } });
+        f.merges.push([r, c, r, c + 1]); f.alt[r] = 19.5;
       }
-      const o = estacoes[nome] || {};
-      const tt = tipos.reduce((s, t) => s + (o[t] || 0), 0);
-      return quadro(f, r, c, nome.toUpperCase(), mesUp, [...tipos.map((t) => ({ rot: t, val: o[t] || 0 })), { rot: "TOTAL", val: tt, er: { b: 1 }, ev: { b: 1 } }]);
-    }, tipos.length + 2);
-    titulo(f, `TIPOS DE SERVIÇO — ${nomeLinha.toUpperCase()} — ${mesUp} ${m.ano}`, 2 + (colunas - 1) * 3 + 1, 14);
+      const rc = consol ? r : r + 1;
+      por(f, rc, c, consol ? "CONSOLIDADO" : nome.toUpperCase(), { b: 1, sz: 12, al: "center", fill: consol ? COR.total : null, bd: { t: "medium", b: "medium", l: "medium", r: "medium" } });
+      por(f, rc, c + 1, mesUp, { b: 1, sz: 12, al: "center", fill: COR.verde, cor: COR.branco, bd: { t: "medium", b: "medium", l: "medium", r: "medium" } });
+      f.alt[rc] = 16.5;
+      const linhas = tipos.map((t) => [t, consol ? totT[t] : (estacoes[nome] || {})[t] || 0]);
+      if (consol) linhas.push(["TOTAL", tipos.reduce((s2, t) => s2 + totT[t], 0)]);
+      linhas.forEach(([rot, v], i) => {
+        const ult = consol && i === linhas.length - 1;
+        por(f, rc + 1 + i, c, rot, { sz: ult ? 12 : 12, b: ult ? 1 : 0, i: ult ? 0 : 1, al: "right", fill: ult ? COR.azulClaro : null, bd: bdq(i, linhas.length, 0) });
+        por(f, rc + 1 + i, c + 1, v, { sz: 11, b: ult ? 1 : 0, al: "center", bd: bdq(i, linhas.length, 1) });
+      });
+    }
+    // título
+    for (let c = 2; c <= 6; c++) por(f, 2, c, c === 2 ? `TERMINAIS E ESTAÇÕES ${nomeLinha.toUpperCase().replace(/\s*-\s*/, " / ")}` : "", { b: 1, sz: 18, al: "center", fill: COR.titulo, bd: { t: "medium", b: "medium", l: c === 2 ? "medium" : null, r: c === 6 ? "medium" : null } });
+    f.merges.push([2, 2, 2, 6]); f.alt[2] = 37.5;
+    const r0 = 3;
+    colunas.forEach((col, ci) => col.forEach((nome, k) => bloco(nome, r0 + k * passo, 2 + ci * 3)));
+    // quebra de página a cada 8 linhas de quadros (como no modelo)
+    const nPag = Math.ceil(porColuna / 8), porPag = Math.ceil(porColuna / nPag); // páginas equilibradas (até 8 linhas de quadros)
+    for (let k = porPag; k < porColuna; k += porPag) f.quebras.push(r0 + k * passo - 1);
+    f.larg = { 1: 7.3, 2: Math.max(30, ...nomes.map((n) => larguraTexto(n.toUpperCase(), 12))), 3: 14, 4: 4, 5: Math.max(30, ...nomes.map((n) => larguraTexto(n.toUpperCase(), 12))), 6: 14 };
+    f.paginar = f.quebras.length > 0;
     return f;
   }
 
@@ -378,8 +394,11 @@
     for (let c = 1; c <= f.maxC; c++) cols += `<col min="${c}" max="${c}" width="${(f.larg[c] || 9).toFixed(2)}" customWidth="1"/>`;
     const merges = f.merges.length ? `<mergeCells count="${f.merges.length}">${f.merges.map(([r1, c1, r2, c2]) => `<mergeCell ref="${colLetra(c1)}${r1}:${colLetra(c2)}${r2}"/>`).join("")}</mergeCells>` : "";
     const ultima = colLetra(f.maxC + 1) + (f.maxR + 1);
+    // quebras de página do Excel nos mesmos pontos do PDF
+    let quebrasXlsx = "";
+    if (f.paginar && f.quebras.length) quebrasXlsx = `<rowBreaks count="${f.quebras.length}" manualBreakCount="${f.quebras.length}">${f.quebras.map((b) => `<brk id="${b}" max="16383" man="1"/>`).join("")}</rowBreaks>`;
     const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:${colLetra(f.maxC)}${f.maxR}"/><sheetViews><sheetView showGridLines="0" workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>${cols}</cols><sheetData>${sheetData}</sheetData>${merges}<printOptions horizontalCentered="1"/><pageMargins left="0.25" right="0.25" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="${f.orientacao}" fitToWidth="1" fitToHeight="1"/></worksheet>`;
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:${colLetra(f.maxC)}${f.maxR}"/><sheetViews><sheetView showGridLines="0" workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>${cols}</cols><sheetData>${sheetData}</sheetData>${merges}<printOptions horizontalCentered="1"/><pageMargins left="0.25" right="0.25" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="${f.orientacao}" fitToWidth="1" fitToHeight="${f.paginar ? 0 : 1}"/>${quebrasXlsx}</worksheet>`;
     const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="&quot;R$&quot;\ #,##0.00"/></numFmts><fonts count="${fonts.length}">${fonts.join("")}</fonts><fills count="${fills.length}">${fills.join("")}</fills><borders count="${borders.length}">${borders.join("")}</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${xfs.length}">${xfs.join("")}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
     const aba = xmlEsc(String(nomeAba || "Relatório").replace(/[\\/?*[\]:]/g, " ").slice(0, 31));
@@ -447,18 +466,28 @@
       i: await doc.embedFont(StandardFonts.HelveticaOblique), bi: await doc.embedFont(StandardFonts.HelveticaBoldOblique),
     };
     const [PW, PH] = f.orientacao === "landscape" ? [841.89, 595.28] : [595.28, 841.89];
-    const page = doc.addPage([PW, PH]);
     // começa na coluna 2 / linha 2 (a 1ª é só margem)
     const colX = [0, 0], rowY = [0, 0];
     for (let c = 2; c <= f.maxC + 1; c++) colX[c] = colX[c - 1] + (c - 1 >= 2 ? ((f.larg[c - 1] || 9) * 7 + 5) * 0.75 : 0);
     for (let r = 2; r <= f.maxR + 1; r++) rowY[r] = rowY[r - 1] + (r - 1 >= 2 ? (f.alt[r - 1] || 15.75) : 0);
     const W = colX[f.maxC + 1], H = rowY[f.maxR + 1], M = 28;
-    const esc = Math.min((PW - 2 * M) / W, (PH - 2 * M) / H, f.orientacao === "portrait" ? 1.45 : 1.3);
-    const x0 = (PW - W * esc) / 2, y0 = PH - M - (f.orientacao === "portrait" ? 30 : 0);
-    const X = (c) => x0 + colX[c] * esc, Y = (r) => y0 - rowY[r] * esc;
+    // páginas: uma por trecho entre as quebras; a escala faz a mais alta caber na folha
+    const paginas = [];
+    if (f.paginar) {
+      let ini = 2;
+      [...f.quebras.filter((q) => q > 2)].sort((a, b) => a - b).forEach((q) => { paginas.push([ini, q]); ini = q; });
+      paginas.push([ini, f.maxR + 1]);
+    } else paginas.push([2, f.maxR + 1]);
+    const maisAlta = Math.max(...paginas.map(([a, b]) => rowY[b] - rowY[a]));
+    const esc = f.paginar ? Math.min((PW - 2 * M) / W, (PH - 2 * M) / maisAlta, 1.3) : Math.min((PW - 2 * M) / W, (PH - 2 * M) / H, f.orientacao === "portrait" ? 1.45 : 1.3);
     const mesclada = {};
     f.merges.forEach(([r1, c1, r2, c2]) => { for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) mesclada[r + ":" + c] = { r1, c1, r2, c2, dono: r === r1 && c === c1 }; });
-    const cels = Object.entries(f.cel).map(([k, cel]) => { const [r, c] = k.split(":").map(Number); return { r, c, ...cel }; });
+    const todas = Object.entries(f.cel).map(([k, cel]) => { const [r, c] = k.split(":").map(Number); return { r, c, ...cel }; });
+    for (const [ra, rb] of paginas) {
+    const page = doc.addPage([PW, PH]);
+    const x0 = (PW - W * esc) / 2, y0 = PH - M - (!f.paginar && f.orientacao === "portrait" ? 30 : 0);
+    const X = (c) => x0 + colX[c] * esc, Y = (r) => y0 - (rowY[r] - rowY[ra]) * esc;
+    const cels = todas.filter((x) => x.r >= ra && x.r < rb);
     // 1) fundos
     cels.forEach(({ r, c, e }) => { if (e.fill) page.drawRectangle({ x: X(c), y: Y(r + 1), width: X(c + 1) - X(c), height: Y(r) - Y(r + 1), color: hexRgb(e.fill) }); });
     // 2) textos
@@ -490,6 +519,8 @@
       const hz = ya === yb;
       page.drawLine({ start: { x: xa - (hz ? ext : 0), y: ya + (hz ? 0 : ext) }, end: { x: xb + (hz ? ext : 0), y: yb - (hz ? 0 : ext) }, thickness: g, color: window.PDFLib.rgb(0, 0, 0) });
     });
+    if (paginas.length > 1) { const t = `Página ${paginas.indexOf(paginas.find((p) => p[0] === ra)) + 1} de ${paginas.length}`; page.drawText(t, { x: PW - M - F.n.widthOfTextAtSize(t, 8), y: 14, size: 8, font: F.n, color: window.PDFLib.rgb(0.45, 0.45, 0.45) }); }
+    }
     const bytes = await doc.save();
     return new Blob([bytes], { type: "application/pdf" });
   }
