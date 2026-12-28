@@ -1304,6 +1304,7 @@
 
   async function rSemanal(selId) {
     const semanas = await DB.listarSemanas().catch((e) => { throw new Error(/rel_semanal/.test(e.message) ? "A tabela do Relatório Semanal ainda não existe no Supabase. Rode o arquivo sql/semanal.sql no SQL Editor." : e.message); });
+    semanas.forEach((x) => { if (!x.indicadores && x.por_estado && x.por_estado.__indicadores) x.indicadores = x.por_estado.__indicadores; });
     S.semanas = semanas;
     const w = semanas.find((x) => x.id === selId) || semanas[0];
     conteudo.innerHTML = `<div class="cabecalho-pag"><h2>Relatório de Chamados Semanal</h2>
@@ -1412,20 +1413,14 @@
       try {
         const usuario = S.usuario ? usuarioCurto(S.usuario.email) : "";
         const reg = { inicio: w.inicio, fim: w.fim, total: w.total, fechados: w.fechados, em_curso: w.em_curso, pausados: w.pausados, outros: w.outros,
-          por_estado: w.por_estado, por_local: w.por_local, por_servico: w.por_servico, indicadores: w.indicadores, arquivo: file.name, enviado_por: usuario, enviado_em: new Date().toISOString() };
-        let semColuna = false;
-        try { await DB.salvarSemana(reg); }
-        catch (e) {
-          // banco ainda sem a coluna "indicadores": grava o resto e avisa
-          if (!/indicadores/i.test(e.message || "")) throw e;
-          delete reg.indicadores; semColuna = true; await DB.salvarSemana(reg);
-        }
+          por_estado: w.indicadores ? { ...w.por_estado, __indicadores: w.indicadores } : w.por_estado, por_local: w.por_local, por_servico: w.por_servico, arquivo: file.name, enviado_por: usuario, enviado_em: new Date().toISOString() };
+        // os indicadores de desempenho vão junto em por_estado (não precisa mudar o banco)
+        await DB.salvarSemana(reg);
         try { await DB.guardarArquivo(file); } catch (e) { console.warn(e); }
         limparGraficos(); await rSemanal();
         const nova = (S.semanas || []).find((x) => x.inicio === w.inicio && x.fim === w.fim);
         if (nova) { limparGraficos(); await rSemanal(nova.id); }
-        $("#swPrevia").innerHTML = `<div class="aviso ok">✔ Relatório do período ${periodo(w)} gravado.</div>` +
-          (semColuna ? `<div class="aviso alerta">Os indicadores de prazo, tempo, críticos e reincidência não foram gravados: rode o arquivo <b>sql/semanal_indicadores.sql</b> no SQL Editor do Supabase e envie a planilha de novo.</div>` : "");
+        $("#swPrevia").innerHTML = `<div class="aviso ok">✔ Relatório do período ${periodo(w)} gravado.</div>`;
       } catch (e) {
         console.error(e);
         $("#swStatus").innerHTML = `<span class="desce">Erro ao gravar: ${esc(/rel_semanal/.test(e.message) ? "a tabela do Relatório Semanal não existe no Supabase — rode o sql/semanal.sql." : e.message)}</span>`;
