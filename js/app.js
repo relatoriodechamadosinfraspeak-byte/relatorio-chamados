@@ -1308,7 +1308,7 @@
     const w = semanas.find((x) => x.id === selId) || semanas[0];
     conteudo.innerHTML = `<div class="cabecalho-pag"><h2>Relatório de Chamados Semanal</h2>
         ${semanas.length ? `<select id="swSel" title="Semana">${semanas.map((x) => `<option value="${x.id}">${periodo(x)}</option>`).join("")}</select>` : ""}
-        ${w ? `<button class="sem-imprimir" id="swCopiar">📋 Copiar resumo</button>` : ""}
+        ${w ? `<button class="sem-imprimir" id="swCopiar">📋 Copiar resumo</button><button class="sem-imprimir" id="swInf" title="Informativo da diretoria com fotos — 3 modelos para escolher">📰 Informativo com fotos (PDF)</button>` : ""}
         <label class="botao primario sem-imprimir" style="background:var(--primaria);color:#fff;border-color:var(--primaria)">⬆ Enviar planilha da semana<input type="file" id="swArq" accept=".xlsx,.xlsm,.xls" class="oculto" /></label></div>
       <div id="swPrevia"></div>
       <div id="swCorpo"></div>`;
@@ -1324,6 +1324,10 @@
       try { await navigator.clipboard.writeText(textoSemanal(w)); $("#swCopiar").textContent = "✔ Copiado!"; }
       catch (e) { prompt("Copie o texto abaixo:", textoSemanal(w)); }
       setTimeout(() => ($("#swCopiar").textContent = "📋 Copiar resumo"), 2000);
+    };
+    $("#swInf").onclick = () => {
+      limparGraficos(); $("#swPrevia").innerHTML = "";
+      Informativo.abrir($("#swCorpo"), { w, semanas, aoVoltar: () => { limparGraficos(); rSemanal(w.id); } });
     };
     const idx = semanas.indexOf(w), ant = semanas[idx + 1];
     const varPct = (a, b) => { if (!ant) return ""; const d = (pct(a, w.total) || 0) - (pct(b, ant.total) || 0); return `<div class="var">${Math.abs(d) < 0.05 ? "=" : (d > 0 ? "▲ " : "▼ ") + fmtPct(Math.abs(d)).replace("%", " p.p.")} vs semana anterior</div>`; };
@@ -1407,13 +1411,21 @@
       $("#swGravar").disabled = true; $("#swStatus").textContent = "Gravando…";
       try {
         const usuario = S.usuario ? usuarioCurto(S.usuario.email) : "";
-        await DB.salvarSemana({ inicio: w.inicio, fim: w.fim, total: w.total, fechados: w.fechados, em_curso: w.em_curso, pausados: w.pausados, outros: w.outros,
-          por_estado: w.por_estado, por_local: w.por_local, por_servico: w.por_servico, arquivo: file.name, enviado_por: usuario, enviado_em: new Date().toISOString() });
+        const reg = { inicio: w.inicio, fim: w.fim, total: w.total, fechados: w.fechados, em_curso: w.em_curso, pausados: w.pausados, outros: w.outros,
+          por_estado: w.por_estado, por_local: w.por_local, por_servico: w.por_servico, indicadores: w.indicadores, arquivo: file.name, enviado_por: usuario, enviado_em: new Date().toISOString() };
+        let semColuna = false;
+        try { await DB.salvarSemana(reg); }
+        catch (e) {
+          // banco ainda sem a coluna "indicadores": grava o resto e avisa
+          if (!/indicadores/i.test(e.message || "")) throw e;
+          delete reg.indicadores; semColuna = true; await DB.salvarSemana(reg);
+        }
         try { await DB.guardarArquivo(file); } catch (e) { console.warn(e); }
         limparGraficos(); await rSemanal();
         const nova = (S.semanas || []).find((x) => x.inicio === w.inicio && x.fim === w.fim);
         if (nova) { limparGraficos(); await rSemanal(nova.id); }
-        $("#swPrevia").innerHTML = `<div class="aviso ok">✔ Relatório do período ${periodo(w)} gravado.</div>`;
+        $("#swPrevia").innerHTML = `<div class="aviso ok">✔ Relatório do período ${periodo(w)} gravado.</div>` +
+          (semColuna ? `<div class="aviso alerta">Os indicadores de prazo, tempo, críticos e reincidência não foram gravados: rode o arquivo <b>sql/semanal_indicadores.sql</b> no SQL Editor do Supabase e envie a planilha de novo.</div>` : "");
       } catch (e) {
         console.error(e);
         $("#swStatus").innerHTML = `<span class="desce">Erro ao gravar: ${esc(/rel_semanal/.test(e.message) ? "a tabela do Relatório Semanal não existe no Supabase — rode o sql/semanal.sql." : e.message)}</span>`;

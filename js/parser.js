@@ -708,6 +708,12 @@
     if (h.estado < 0) throw new Error("A planilha não tem a coluna Estado.");
     const r = { total: 0, fechados: 0, em_curso: 0, pausados: 0, outros: 0, por_estado: {}, por_local: {}, por_servico: {}, eliminados: {} };
     let ini = null, fim = null;
+    // indicadores de desempenho (só se a exportação tiver as colunas)
+    const iLocal = (grid[h.linha] || []).map(norm).indexOf("LOCAL");
+    const msDe = (v) => { if (v == null || v === "") return null; if (typeof v === "number") return Math.round((v - 25569) * 864e5);
+      const m = String(v).trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\D+(\d{1,2}):(\d{2}))?/); if (m) return Date.UTC(+m[3], m[2] - 1, +m[1], +(m[4] || 0), +(m[5] || 0));
+      const t = Date.parse(v); return isNaN(t) ? null : t; };
+    const ind = { sla_ok: 0, sla_not: 0, tempos: [], urgentes: 0, altas: 0, rep: [] };
     for (let i = h.linha + 1; i < grid.length; i++) {
       const row = grid[i] || [];
       if (vazio(row[h.tipo]) && vazio(row[h.edificio])) continue;
@@ -723,9 +729,31 @@
       r.por_servico[sv] = (r.por_servico[sv] || 0) + 1;
       const d = h.data >= 0 ? dataISO(row[h.data]) : null;
       if (d) { if (!ini || d < ini) ini = d; if (!fim || d > fim) fim = d; }
+      if (cl === "fechados") {
+        if (h.sla >= 0) { const sl = norm(row[h.sla]); if (/NAO CUMPRIDO/.test(sl)) ind.sla_not++; else if (/CUMPRIDO/.test(sl)) ind.sla_ok++; }
+        if (h.tFechar >= 0) { const t = parseFloat(row[h.tFechar]); if (!isNaN(t) && t >= 0) ind.tempos.push(t / 3600); }
+      } else if (h.prioridade >= 0) {
+        const pr = norm(row[h.prioridade]); if (pr === "URGENTE") ind.urgentes++; else if (pr === "ALTA") ind.altas++;
+      }
+      const ms = h.data >= 0 ? msDe(row[h.data]) : null;
+      if (ms != null) ind.rep.push([String(row[iLocal >= 0 ? iLocal : h.edificio] || "") + "|" + String(row[h.tipo] || ""), ms]);
     }
     if (!r.total) throw new Error("A planilha não tem chamados.");
-    return { ...r, inicio: opcoes.inicio || ini, fim: opcoes.fim || fim, inicioDetectado: ini, fimDetectado: fim, arquivo: opcoes.arquivo || "", aba: nome };
+    // reincidência: mesmo local + mesmo tipo com outro chamado nos 30 dias anteriores (dentro do arquivo)
+    let indicadores = null;
+    if (h.sla >= 0 || h.tFechar >= 0 || h.prioridade >= 0) {
+      const ult = {}; let reinc = 0;
+      ind.rep.sort((a, b) => a[1] - b[1]).forEach(([k, ms]) => { if (ult[k] != null && ms - ult[k] <= 30 * 864e5) reinc++; ult[k] = ms; });
+      const ts = ind.tempos.slice().sort((a, b) => a - b);
+      const med = ts.length ? (ts.length % 2 ? ts[(ts.length - 1) / 2] : (ts[ts.length / 2 - 1] + ts[ts.length / 2]) / 2) : null;
+      indicadores = {
+        sla_ok: ind.sla_ok, sla_not: ind.sla_not, prazo_pct: ind.sla_ok + ind.sla_not ? (ind.sla_ok / (ind.sla_ok + ind.sla_not)) * 100 : null,
+        tempo_mediana_h: med, tempo_media_h: ts.length ? ts.reduce((a, b) => a + b, 0) / ts.length : null, tempos_n: ts.length,
+        urgentes_abertos: h.prioridade >= 0 ? ind.urgentes : null, altas_abertos: h.prioridade >= 0 ? ind.altas : null,
+        reinc: ind.rep.length ? reinc : null, reinc_pct: ind.rep.length ? (reinc / r.total) * 100 : null,
+      };
+    }
+    return { ...r, indicadores, inicio: opcoes.inicio || ini, fim: opcoes.fim || fim, inicioDetectado: ini, fimDetectado: fim, arquivo: opcoes.arquivo || "", aba: nome };
   }
 
   /* ---------- equipes e "quem executou" ---------- */
