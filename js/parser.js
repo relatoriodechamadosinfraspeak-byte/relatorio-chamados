@@ -714,6 +714,10 @@
       const m = String(v).trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\D+(\d{1,2}):(\d{2}))?/); if (m) return Date.UTC(+m[3], m[2] - 1, +m[1], +(m[4] || 0), +(m[5] || 0));
       const t = Date.parse(v); return isNaN(t) ? null : t; };
     const ind = { sla_ok: 0, sla_not: 0, tempos: [], urgentes: 0, altas: 0, rep: [] };
+    // serviços que aparecem no informativo: só os da INFRAESTRUTURA DE TRANSPORTES, sem as áreas abaixo
+    // (as de fora continuam contando no total e nas porcentagens)
+    const FORA = (root.SERVICOS_FORA_INFORMATIVO || ["Gestão Ambiental", "Relacionamento e Inovação", "Patrimônio", "SITPASS", "Manutenção Corretiva"]).map((n) => [n, norm(n)]);
+    const servInfra = {}, servFora = {};
     for (let i = h.linha + 1; i < grid.length; i++) {
       const row = grid[i] || [];
       if (vazio(row[h.tipo]) && vazio(row[h.edificio])) continue;
@@ -727,6 +731,13 @@
       pl.total++; pl[cl]++;
       const sv = tipoServico(row[h.tipo]);
       r.por_servico[sv] = (r.por_servico[sv] || 0) + 1;
+      {
+        const tn = norm(row[h.tipo]);
+        const area = norm(h.area >= 0 && !vazio(row[h.area]) ? row[h.area] : String(row[h.tipo] || "").split(" - ")[0]);
+        const fora = FORA.find(([, f]) => tn.includes(f) || area.includes(f));
+        if (!fora && area.includes("INFRAESTRUTURA DE TRANSPORTE")) servInfra[sv] = (servInfra[sv] || 0) + 1;
+        else { const k = fora ? fora[0] : (String(row[h.tipo] || "").split(" - ")[0] || "Outros").trim(); servFora[k] = (servFora[k] || 0) + 1; }
+      }
       const d = h.data >= 0 ? dataISO(row[h.data]) : null;
       if (d) { if (!ini || d < ini) ini = d; if (!fim || d > fim) fim = d; }
       if (cl === "fechados") {
@@ -753,7 +764,7 @@
         reinc: ind.rep.length ? reinc : null, reinc_pct: ind.rep.length ? (reinc / r.total) * 100 : null,
       };
     }
-    return { ...r, indicadores, inicio: opcoes.inicio || ini, fim: opcoes.fim || fim, inicioDetectado: ini, fimDetectado: fim, arquivo: opcoes.arquivo || "", aba: nome };
+    return { ...r, indicadores, servicos_infra: servInfra, servicos_fora: servFora, inicio: opcoes.inicio || ini, fim: opcoes.fim || fim, inicioDetectado: ini, fimDetectado: fim, arquivo: opcoes.arquivo || "", aba: nome };
   }
 
   /* ---------- equipes e "quem executou" ---------- */

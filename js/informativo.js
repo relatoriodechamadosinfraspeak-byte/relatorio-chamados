@@ -6,6 +6,7 @@
   "use strict";
 
   const MAX_FOTOS = 12;
+  const PRINCIPAIS = ["Atendimento", "Eletrodoméstico", "Elétrica", "Equipamento", "Hidráulica", "Manutenção Civil", "Vandalismo"];
   const NAVY = "#14284b";
   const MODELOS = [
     { n: 1, nome: "Modelo 1 · Painel executivo", desc: "Folha deitada (paisagem): barra lateral com a taxa e os números, painel com gráficos e galeria de fotos." },
@@ -88,17 +89,21 @@
     const taxaAnt = ant ? pct(ant.fechados, ant.total) : null;
     const ultimas = (idx >= 0 ? semanas.slice(idx, idx + 4) : [w]).slice().reverse()
       .map((x) => ({ rot: periodoMini(x), abertos: x.total || 0, atendidos: x.fechados || 0, taxa: pct(x.fechados, x.total) }));
-    const serv = Object.entries(w.por_servico || {}).sort((a, b) => b[1] - a[1]);
-    const cats = serv.slice(0, 6).map(([t, v]) => ({ t, v }));
-    const resto = serv.slice(6).reduce((s, x) => s + x[1], 0);
-    if (resto) cats.push({ t: "Outros", v: resto });
+    // categorias: só serviços da Infraestrutura de Transportes; os 7 principais primeiro (maior → menor), os demais depois
+    const nrm = (x) => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().trim();
+    const FORA = ["GESTAO AMBIENTAL", "RELACIONAMENTO E INOVACAO", "PATRIMONIO", "SITPASS", "MANUTENCAO CORRETIVA"];
+    const infra = w.servicos_infra || Object.fromEntries(Object.entries(w.por_servico || {}).filter(([t]) => !FORA.some((f) => nrm(t).includes(f))));
+    const ehPrin = (t) => PRINCIPAIS.some((p) => nrm(p) === nrm(t));
+    const cats = PRINCIPAIS.map((t) => ({ t, v: Object.entries(infra).filter(([k]) => nrm(k) === nrm(t)).reduce((a, [, v]) => a + v, 0) })).sort((a, b) => b.v - a.v);
+    const catsOutros = Object.entries(infra).filter(([t]) => !ehPrin(t)).map(([t, v]) => ({ t, v })).sort((a, b) => b.v - a.v);
+    const fora = Object.entries(w.servicos_fora || {}).reduce((a, [, v]) => a + v, 0);
     const locais = Object.entries(w.por_local || {}).map(([local, v]) => ({ local, ...v }))
       .sort((a, b) => (b.total || 0) - (a.total || 0)).slice(0, 5);
     const ini = new Date(w.inicio + "T00:00"), fim = new Date(w.fim + "T00:00");
     const dias = Math.max(1, Math.round((fim - ini) / 864e5) + 1);
     return {
       w, ant, taxa, taxaAnt, variacao: taxa != null && taxaAnt != null ? taxa - taxaAnt : null,
-      pend: (w.total || 0) - (w.fechados || 0), ultimas, cats, locais, dias,
+      pend: (w.total || 0) - (w.fechados || 0), ultimas, cats, catsOutros, fora, locais, dias,
       mediaDia: (w.total || 0) / dias, ind: w.indicadores || null, varVolume: ant && ant.total ? pct((w.total || 0) - ant.total, ant.total) : null,
     };
   }
@@ -134,10 +139,12 @@
   }
 
   function listaCategorias(d, cor, lim) {
-    const cats = lim && d.cats.length > lim ? [...d.cats.slice(0, lim - 1), { t: "Outros", v: d.cats.slice(lim - 1).reduce((s2, c) => s2 + c.v, 0) }] : d.cats;
-    const max = Math.max(1, ...cats.map((c) => c.v));
-    return `<div class="inf-cats">${cats.map((c) => `
-      <div class="inf-cat"><span class="t">${esc(c.t)}</span><span class="trilho"><i style="width:${(c.v / max) * 100}%;background:${cor || NAVY}"></i></span><b>${fmt(c.v)}</b><em>${fP(pct(c.v, d.w.total))}</em></div>`).join("")}</div>`;
+    const outrosV = d.catsOutros.reduce((a, c) => a + c.v, 0);
+    const linhas = [...d.cats];
+    const extra = lim || d.catsOutros.length > 3 ? (outrosV ? [{ t: "Outros serviços", v: outrosV, o: 1 }] : []) : d.catsOutros.map((c) => ({ ...c, o: 1 }));
+    const max = Math.max(1, ...linhas.concat(extra).map((c) => c.v));
+    const lin = (c) => `<div class="inf-cat${c.o ? " outro" : ""}"><span class="t">${esc(c.t)}</span><span class="trilho"><i style="width:${(c.v / max) * 100}%;background:${c.o ? "#9aa3ab" : cor || NAVY}"></i></span><b>${fmt(c.v)}</b><em>${fP(pct(c.v, d.w.total))}</em></div>`;
+    return `<div class="inf-cats">${linhas.map(lin).join("")}${extra.length ? `<div class="inf-cat-sep">Demais serviços</div>${extra.map(lin).join("")}` : ""}</div>`;
   }
 
   function listaLocais(d) {
@@ -368,7 +375,7 @@
     ].join("");
     const top = d.locais;
     const maxL = Math.max(1, ...top.map((l) => l.total || 0));
-    const corC = ["#14284b", "#e8890c", "#72b225", "#f5b412", "#5b7fb0", "#b06a2c", "#9aa3ab"];
+    const corC = ["#14284b", "#e8890c", "#72b225", "#f5b412", "#5b7fb0", "#b06a2c", "#7a4fa0"];
     const p1 = `${cabec("Informativo semanal")}
       <div class="q4-status ${meta == null ? "neutro" : d.taxa >= meta ? "ok" : "fora"}">
         <b>${meta == null ? "Resumo da semana" : d.taxa >= meta ? "Semana dentro da meta de atendimento" : "Semana abaixo da meta de atendimento"}</b>
@@ -391,8 +398,10 @@
           <div class="inf-legenda"><span><i style="background:#72b225"></i>Atendidos</span><span><i style="background:#e8890c"></i>Pendentes</span></div></div>
       </div>
       <h2 class="q4-h2">Chamados por categoria</h2>
-      <div class="q4-cat">${d.cats.map((c, i) => `<i style="flex:${c.v};background:${corC[i % corC.length]}" title="${esc(c.t)}"></i>`).join("")}</div>
-      <div class="q4-cat-leg">${d.cats.map((c, i) => `<span><i style="background:${corC[i % corC.length]}"></i>${esc(c.t)} <b>${fmt(c.v)}</b> <em>${fP(pct(c.v, w.total), 0)}</em></span>`).join("")}</div>
+      ${(() => { const oV = d.catsOutros.reduce((x, c) => x + c.v, 0);
+        const L = d.cats.map((c, i) => ({ ...c, cor: corC[i % 7] })).concat(oV ? [{ t: "Outros serviços", v: oV, cor: "#9aa3ab" }] : []);
+        return `<div class="q4-cat">${L.filter((c) => c.v).map((c) => `<i style="flex:${c.v};background:${c.cor}" title="${esc(c.t)}"></i>`).join("")}</div>
+        <div class="q4-cat-leg">${L.map((c) => `<span><i style="background:${c.cor}"></i>${esc(c.t)} <b>${fmt(c.v)}</b> <em>${fP(pct(c.v, w.total), 0)}</em></span>`).join("")}</div>`; })()}
       <div class="q4-g2">
         <div><h2 class="q4-h2">Situação dos chamados</h2>${barraSituacao(w)}</div>
         <div><h2 class="q4-h2">Pendentes por prioridade</h2>${(() => {
@@ -431,7 +440,22 @@
   /* ---------------- editor ---------------- */
   async function abrir(alvo, { w, semanas, aoVoltar }) {
     const chave = `semana-${w.inicio}-${w.fim}`;
-    let r = Object.assign(novoRascunho(w), (await IDB.ler(chave).catch(() => null)) || {});
+    const salvo = await IDB.ler(chave).catch(() => null);
+    let r = Object.assign(novoRascunho(w), salvo || {});
+    // meta, metas, responsável, contato, compromisso e edição vêm da última semana preenchida
+    const PADRAO = "informativo-padroes";
+    if (!salvo) {
+      try {
+        const p = JSON.parse(localStorage.getItem(PADRAO) || "null");
+        if (p) {
+          ["meta", "responsavel", "contato", "compromisso"].forEach((k) => p[k] && (r[k] = p[k]));
+          if (p.metas) r.metas = { ...r.metas, ...p.metas };
+          if (p.modelo) r.modelo = p.modelo;
+          if (p.edicao && p.semana !== chave && /^\d+$/.test(String(p.edicao).trim())) r.edicao = String(+p.edicao + 1);
+          else if (p.edicao && p.semana === chave) r.edicao = p.edicao;
+        }
+      } catch (e) {}
+    }
     const d = calcular(w, semanas);
     // indicadores calculados da planilha entram nos campos vazios (dá para corrigir à mão)
     const I = w.indicadores || {}, vir = (v, c = 1) => (v == null ? "" : Number(v).toLocaleString("pt-BR", { maximumFractionDigits: c }));
@@ -439,7 +463,10 @@
     Object.keys(auto).forEach((k) => { if (!String(r.ind[k] || "").trim() && auto[k]) r.ind[k] = auto[k]; });
     if (!r.modelo || !GERAR[r.modelo]) r.modelo = 4;
     let tGravar = null;
-    const gravar = () => { clearTimeout(tGravar); tGravar = setTimeout(() => IDB.gravar(chave, r).catch((e) => console.warn("rascunho", e)), 400); };
+    const gravar = () => { clearTimeout(tGravar); tGravar = setTimeout(() => {
+      IDB.gravar(chave, r).catch((e) => console.warn("rascunho", e));
+      try { localStorage.setItem(PADRAO, JSON.stringify({ meta: r.meta, metas: r.metas, responsavel: r.responsavel, contato: r.contato, compromisso: r.compromisso, edicao: r.edicao, modelo: r.modelo, semana: chave })); } catch (e) {}
+    }, 400); };
 
     alvo.innerHTML = `<div class="inf-editor">
       <div class="inf-barra sem-imprimir">
@@ -450,54 +477,66 @@
       <div class="inf-desc mudo"><span id="infDesc"></span> <b>Baixar PDF:</b> na janela que abrir, escolha o destino “Salvar como PDF”.</div>
       <div class="inf-corpo">
         <aside class="inf-form" id="infForm"></aside>
-        <div class="inf-previa"><div class="inf-escala" id="infPrevia"></div></div>
+        <div class="inf-previa" id="infPreviaBox"><div class="inf-escala" id="infPrevia"></div></div>
       </div></div>`;
 
     const $ = (s) => alvo.querySelector(s);
+    const ajustarZoom = () => {
+      const box = $("#infPreviaBox"); if (!box) return;
+      const larg = r.modelo === 1 ? 1123 : 794; // A4 deitado / em pé, em px
+      $("#infPrevia").style.zoom = Math.min(1.1, Math.max(0.35, (box.clientWidth - 36) / larg)).toFixed(3);
+    };
     const previa = () => {
       $("#infPrevia").innerHTML = GERAR[r.modelo](d, r);
       alvo.querySelectorAll("[data-mod]").forEach((b) => b.classList.toggle("ativo", +b.dataset.mod === r.modelo));
       $("#infDesc").textContent = MODELOS[r.modelo - 1].desc;
+      ajustarZoom();
     };
-    const campo = (k, rot, tipo, ph, sub) => {
+    window.addEventListener("resize", ajustarZoom);
+    const campo = (k, rot, tipo, ph, sub, linhas) => {
       const v = sub ? r[sub][k] : r[k];
       return `<label class="inf-campo"><span>${rot}</span>${tipo === "area"
-        ? `<textarea data-k="${k}"${sub ? ` data-sub="${sub}"` : ""} rows="3" placeholder="${esc(ph || "")}">${esc(v)}</textarea>`
+        ? `<textarea data-k="${k}"${sub ? ` data-sub="${sub}"` : ""} rows="${linhas || 3}" placeholder="${esc(ph || "")}">${esc(v)}</textarea>`
         : `<input data-k="${k}"${sub ? ` data-sub="${sub}"` : ""} value="${esc(v)}" placeholder="${esc(ph || "")}" />`}</label>`;
     };
-    const linhaTab = (lista, i, cols) => `<div class="inf-linha" data-lista="${lista}" data-i="${i}">${cols.map(([k, ph, w2]) => k === "tipo"
-      ? `<select data-lk="${k}" style="flex:${w2}"><option value=""></option>${["Preventiva", "Corretiva"].map((o) => `<option${r[lista][i][k] === o ? " selected" : ""}>${o}</option>`).join("")}</select>`
-      : `<input data-lk="${k}" placeholder="${ph}" value="${esc(r[lista][i][k] || "")}" style="flex:${w2}" />`).join("")}<button class="inf-x" data-rm="${lista}" data-i="${i}" title="Remover">✕</button></div>`;
-    const COL_P = [["local", "Local", 1.2], ["desc", "Pendência e motivo", 2], ["resp", "Responsável", 1], ["prev", "Previsão", 0.8]];
-    const COL_G = [["local", "Local", 1.2], ["serv", "Serviço", 2], ["tipo", "", 1], ["data", "Data", 0.8]];
+    const linhaTab = (lista, i, cols) => `<div class="inf-trow" data-lista="${lista}" data-i="${i}">${cols.map(([k, ph]) => k === "tipo"
+      ? `<select data-lk="${k}"><option value="">Tipo…</option>${["Preventiva", "Corretiva"].map((o) => `<option${r[lista][i][k] === o ? " selected" : ""}>${o}</option>`).join("")}</select>`
+      : `<input data-lk="${k}" placeholder="${ph}" value="${esc(r[lista][i][k] || "")}" />`).join("")}<button class="inf-x" data-rm="${lista}" data-i="${i}" title="Remover linha">✕</button></div>`;
+    const COL_P = [["local", "Local"], ["desc", "Pendência e motivo"], ["resp", "Responsável"], ["prev", "Previsão"]];
+    const COL_G = [["local", "Local"], ["serv", "Serviço"], ["tipo", ""], ["data", "Data"]];
+    const sec = (n, t, sub, corpo, cls) => `<section class="inf-sec${cls ? " " + cls : ""}"><h4><span>${n}</span>${t}${sub ? ` <small>${sub}</small>` : ""}</h4>${corpo}</section>`;
 
     function form() {
+      const IND = [["prazo", "Atendidos no prazo", "%"], ["tempo", "Tempo de atendimento (mediana)", "h"], ["criticos", "Críticos em aberto (urgentes)", ""], ["reinc", "Reincidência", "%"]];
       $("#infForm").innerHTML = `
-        <div class="inf-sec"><h4>1. Fotos das ações <small>(${r.acoes.length}/${MAX_FOTOS})</small></h4>
-          <label class="inf-soltar" id="infSoltar"><input type="file" accept="image/*" multiple id="infFotos" class="oculto" />📷 <b>Adicionar fotos</b><span>clique ou arraste as fotos aqui (até ${MAX_FOTOS}) · a 1ª foto vira a capa do Modelo 2</span></label>
-          <div id="infAcoes">${r.acoes.map((a, i) => `<div class="inf-acao" data-i="${i}">
-            <div class="mini" style="background-image:url('${a.foto}')"><span>${i + 1}</span></div>
-            <div class="cps"><input data-ak="titulo" placeholder="Local (ex.: Terminal Bandeiras)" value="${esc(a.titulo)}" />
-              <input data-ak="desc" placeholder="Ação realizada (ex.: Pintura da estrutura metálica)" value="${esc(a.desc)}" />
-              <input data-ak="obs" placeholder="Situação e data (ex.: Concluído em 23/12)" value="${esc(a.obs)}" /></div>
-            <div class="bts"><button data-mv="-1" title="Subir">↑</button><button data-mv="1" title="Descer">↓</button><button data-rmf title="Remover">✕</button></div></div>`).join("")}</div>
+        <div class="inf-auto">
+          <div><span>Abertos</span><b>${fmt(w.total)}</b></div><div><span>Atendidos</span><b>${fmt(w.fechados)}</b></div>
+          <div><span>Pendentes</span><b>${fmt(d.pend)}</b></div><div><span>Taxa</span><b>${fP(d.taxa)}</b></div>
+          <p>${w.indicadores ? "✔ Números e indicadores lidos da planilha da semana." : "⚠ Esta semana foi enviada antes da atualização: envie a planilha de novo em <b>⬆ Enviar planilha da semana</b> para preencher os indicadores sozinhos."}${d.fora ? ` ${fmt(d.fora)} chamado(s) de Gestão Ambiental, Relacionamento, Patrimônio, SITPASS ou Manutenção Corretiva contam no total, mas não aparecem nas categorias.` : ""}</p>
         </div>
-        <div class="inf-sec"><h4>2. Cabeçalho</h4><div class="inf-2">${campo("edicao", "Edição nº", "", "ex.: 12")}${campo("meta", "Meta de atendimento (%)", "", "ex.: 85")}</div>
-          <div class="inf-2">${campo("responsavel", "Responsável", "", "Nome")}${campo("contato", "Contato", "", "Telefone ou e-mail")}</div></div>
-        <div class="inf-sec"><h4>3. Textos da semana</h4>
-          ${campo("resultado", "Resultado (preenchido com os números; pode editar)", "area")}
-          ${campo("manchete", "Manchete da capa (Modelo 2 — se vazio, usa o Destaque)", "", "Ex.: Pista do Terminal Veiga Jardim recebe manutenção")}
-          ${campo("destaque", "Destaque", "area", "Ex.: Manutenção da pista no Terminal Veiga Jardim e pintura no Terminal Bandeiras.")}
-          ${campo("atencao", "Ponto de atenção", "area", "Principal risco ou pendência da semana")}
-          ${campo("equipe", "Equipe", "area", "Ex.: Treinamento da equipe conduzido pela encarregada no Terminal Senador Canedo.")}
-          ${campo("usuario", "Atendimento ao usuário", "area", "Ex.: Pertences esquecidos na Estação Campinas devolvidos à proprietária.")}
-          ${campo("compromisso", "Nosso compromisso", "area")}</div>
-        <div class="inf-sec"><h4>4. Indicadores de desempenho <small>${w.indicadores ? "(calculados da planilha — pode corrigir)" : "(opcional — só aparecem se preenchidos)"}</small></h4>
-          <div class="inf-4"><span></span><span class="mudo">Resultado</span><span class="mudo">Meta</span></div>
-          ${[["prazo", "Atendidos no prazo (%)"], ["tempo", "Tempo de atendimento (h, mediana)"], ["criticos", "Críticos em aberto"], ["reinc", "Reincidência (%)"]].map(([k, rot]) => `<div class="inf-4"><span>${rot}</span><input data-k="${k}" data-sub="ind" value="${esc(r.ind[k])}" /><input data-k="${k}" data-sub="metas" value="${esc(r.metas[k])}" /></div>`).join("")}</div>
-        <div class="inf-sec"><h4>5. Pendências relevantes</h4>${r.pendencias.map((_, i) => linhaTab("pendencias", i, COL_P)).join("")}<button data-add="pendencias">+ Adicionar pendência</button></div>
-        <div class="inf-sec"><h4>6. Programação da próxima semana</h4>${r.programacao.map((_, i) => linhaTab("programacao", i, COL_G)).join("")}<button data-add="programacao">+ Adicionar serviço</button></div>
-        <div class="inf-sec mudo" style="font-size:.8rem">Os números vêm da semana gravada (${esc(periodoCurto(w))}). O rascunho com fotos e textos fica guardado neste navegador.</div>`;
+        ${sec(1, "Cabeçalho", "", `<div class="inf-g4">${campo("edicao", "Edição nº", "", "ex.: 12")}${campo("meta", "Meta de atendimento (%)", "", "ex.: 85")}${campo("responsavel", "Responsável", "", "Nome")}${campo("contato", "Contato", "", "Telefone ou e-mail")}</div>`)}
+        ${sec(2, "Indicadores de desempenho", w.indicadores ? "calculados da planilha · pode corrigir · a meta fica guardada para as próximas semanas" : "preencha à mão ou reenvie a planilha",
+          `<div class="inf-ind">${IND.map(([k, rot, un]) => `<div class="inf-ind-c${String(r.ind[k] || "").trim() ? " cheio" : ""}"><span>${rot}</span>
+            <div class="vals"><label>Resultado<input data-k="${k}" data-sub="ind" value="${esc(r.ind[k])}" placeholder="—" /></label><em>${un}</em>
+            <label>Meta<input data-k="${k}" data-sub="metas" value="${esc(r.metas[k])}" placeholder="—" /></label><em>${un}</em></div></div>`).join("")}</div>`)}
+        ${sec(3, "Fotos das ações", `${r.acoes.length}/${MAX_FOTOS} · a ordem das fotos é a ordem no relatório`, `
+          <label class="inf-soltar" id="infSoltar"><input type="file" accept="image/*" multiple id="infFotos" class="oculto" />📷 <b>Adicionar fotos</b><span>clique ou arraste as fotos aqui · a 1ª foto vira a capa do Modelo 2</span></label>
+          <div class="inf-acoes">${r.acoes.map((a, i) => `<div class="inf-acao" data-i="${i}">
+            <div class="mini" style="background-image:url('${a.foto}')"><span>${i + 1}</span>
+              <div class="bts"><button data-mv="-1" title="Mover para antes">◀</button><button data-mv="1" title="Mover para depois">▶</button><button data-rmf title="Remover foto">✕</button></div></div>
+            <input data-ak="titulo" placeholder="Local (ex.: Terminal Bandeiras)" value="${esc(a.titulo)}" />
+            <input data-ak="desc" placeholder="Ação realizada" value="${esc(a.desc)}" />
+            <input data-ak="obs" placeholder="Situação e data (ex.: Concluído em 23/12)" value="${esc(a.obs)}" /></div>`).join("")}</div>`)}
+        ${sec(4, "Textos da semana", "", `
+          ${campo("resultado", "Resultado (preenchido com os números; pode editar)", "area", "", "", 2)}
+          <div class="inf-g2">${campo("destaque", "Destaque", "area", "Ex.: Manutenção da pista no Terminal Veiga Jardim e pintura no Terminal Bandeiras.")}${campo("atencao", "Ponto de atenção", "area", "Principal risco ou pendência da semana")}</div>
+          <div class="inf-g2">${campo("equipe", "Equipe", "area", "Ex.: Treinamento da equipe no Terminal Senador Canedo.", "", 2)}${campo("usuario", "Atendimento ao usuário", "area", "Ex.: Pertences devolvidos na Estação Campinas.", "", 2)}</div>
+          <div class="inf-g2">${campo("manchete", "Manchete da capa (Modelo 2 · se vazio, usa o Destaque)", "", "Ex.: Pista do Terminal Veiga Jardim recebe manutenção")}${campo("compromisso", "Nosso compromisso", "")}</div>`)}
+        ${sec(5, "Pendências relevantes", "", `<div class="inf-tabela"><div class="inf-thead p">${COL_P.map((c) => `<span>${c[1]}</span>`).join("")}<span></span></div>
+          ${r.pendencias.map((_, i) => linhaTab("pendencias", i, COL_P)).join("")}</div><button class="inf-add" data-add="pendencias">+ Adicionar pendência</button>`)}
+        ${sec(6, "Programação da próxima semana", "", `<div class="inf-tabela"><div class="inf-thead g"><span>Local</span><span>Serviço</span><span>Tipo</span><span>Data</span><span></span></div>
+          ${r.programacao.map((_, i) => linhaTab("programacao", i, COL_G)).join("")}</div><button class="inf-add" data-add="programacao">+ Adicionar serviço</button>`)}
+        <div class="mudo" style="font-size:.8rem;padding:4px 2px">Semana ${esc(periodoCurto(w))}. Fotos e textos ficam guardados neste navegador; meta, responsável, contato e edição são lembrados para a próxima semana.</div>`;
       ligarForm();
     }
 
@@ -515,13 +554,14 @@
     function ligarForm() {
       const f = $("#infForm");
       f.querySelectorAll("[data-k]").forEach((el) => (el.oninput = () => { if (el.dataset.sub) r[el.dataset.sub][el.dataset.k] = el.value; else r[el.dataset.k] = el.value; gravar(); previa(); }));
+      f.querySelectorAll('.inf-ind-c [data-sub="ind"]').forEach((el) => el.addEventListener("input", () => el.closest(".inf-ind-c").classList.toggle("cheio", !!el.value.trim())));
       f.querySelectorAll(".inf-acao").forEach((box) => {
         const i = +box.dataset.i;
         box.querySelectorAll("[data-ak]").forEach((el) => (el.oninput = () => { r.acoes[i][el.dataset.ak] = el.value; gravar(); previa(); }));
         box.querySelectorAll("[data-mv]").forEach((b) => (b.onclick = () => { const j = i + +b.dataset.mv; if (j < 0 || j >= r.acoes.length) return; [r.acoes[i], r.acoes[j]] = [r.acoes[j], r.acoes[i]]; gravar(); form(); previa(); }));
         box.querySelector("[data-rmf]").onclick = () => { if (!confirm("Remover esta foto?")) return; r.acoes.splice(i, 1); gravar(); form(); previa(); };
       });
-      f.querySelectorAll(".inf-linha").forEach((ln) => {
+      f.querySelectorAll(".inf-trow").forEach((ln) => {
         const L = ln.dataset.lista, i = +ln.dataset.i;
         ln.querySelectorAll("[data-lk]").forEach((el) => (el.oninput = el.onchange = () => { r[L][i][el.dataset.lk] = el.value; gravar(); previa(); }));
       });
@@ -535,7 +575,7 @@
     }
 
     alvo.querySelectorAll("[data-mod]").forEach((b) => (b.onclick = () => { r.modelo = +b.dataset.mod; gravar(); previa(); }));
-    $("#infVoltar").onclick = () => { clearTimeout(tGravar); IDB.gravar(chave, r).catch(() => {}); aoVoltar && aoVoltar(); };
+    $("#infVoltar").onclick = () => { window.removeEventListener("resize", ajustarZoom); clearTimeout(tGravar); IDB.gravar(chave, r).catch(() => {}); aoVoltar && aoVoltar(); };
     $("#infPdf").onclick = () => baixarPdf(GERAR[r.modelo](d, r), `Informativo semanal - ${periodoCurto(w).replace(/\//g, "-")}`);
     form(); previa();
   }

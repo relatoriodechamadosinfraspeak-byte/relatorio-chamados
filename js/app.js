@@ -1304,7 +1304,11 @@
 
   async function rSemanal(selId) {
     const semanas = await DB.listarSemanas().catch((e) => { throw new Error(/rel_semanal/.test(e.message) ? "A tabela do Relatório Semanal ainda não existe no Supabase. Rode o arquivo sql/semanal.sql no SQL Editor." : e.message); });
-    semanas.forEach((x) => { if (!x.indicadores && x.por_estado && x.por_estado.__indicadores) x.indicadores = x.por_estado.__indicadores; });
+    semanas.forEach((x) => {
+      const pe = x.por_estado || {};
+      if (!x.indicadores && pe.__indicadores) x.indicadores = pe.__indicadores;
+      if (!x.servicos_infra && pe.__servicos_infra) { x.servicos_infra = pe.__servicos_infra; x.servicos_fora = pe.__servicos_fora || {}; }
+    });
     S.semanas = semanas;
     const w = semanas.find((x) => x.id === selId) || semanas[0];
     conteudo.innerHTML = `<div class="cabecalho-pag"><h2>Relatório de Chamados Semanal</h2>
@@ -1413,7 +1417,7 @@
       try {
         const usuario = S.usuario ? usuarioCurto(S.usuario.email) : "";
         const reg = { inicio: w.inicio, fim: w.fim, total: w.total, fechados: w.fechados, em_curso: w.em_curso, pausados: w.pausados, outros: w.outros,
-          por_estado: w.indicadores ? { ...w.por_estado, __indicadores: w.indicadores } : w.por_estado, por_local: w.por_local, por_servico: w.por_servico, arquivo: file.name, enviado_por: usuario, enviado_em: new Date().toISOString() };
+          por_estado: { ...w.por_estado, ...(w.indicadores ? { __indicadores: w.indicadores } : {}), __servicos_infra: w.servicos_infra, __servicos_fora: w.servicos_fora }, por_local: w.por_local, por_servico: w.por_servico, arquivo: file.name, enviado_por: usuario, enviado_em: new Date().toISOString() };
         // os indicadores de desempenho vão junto em por_estado (não precisa mudar o banco)
         await DB.salvarSemana(reg);
         try { await DB.guardarArquivo(file); } catch (e) { console.warn(e); }
