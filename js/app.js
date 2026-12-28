@@ -1354,7 +1354,13 @@
         <div class="cartao"><h3>Por tipo de serviço</h3><div class="sub">Quantidade de chamados no período</div><div id="swServ"></div></div>
       </div>
       <div class="cartao" style="margin-top:18px"><h3>Histórico das semanas</h3><div class="sub">${semanas.length} período(s) enviados</div>
-        ${semanas.length > 1 ? `<div class="grafico" style="height:260px;margin-bottom:14px"><canvas id="gSwHist"></canvas></div>` : ""}
+        ${semanas.length > 1 ? `<div class="sw-dem">
+          <div><div class="sw-dem-cab"><b>Demonstrativo das semanas</b><span class="mudo">chamados por situação · total e % atendidos em cima de cada barra</span>
+            <button class="sem-imprimir" id="swDemPng" title="Baixar o gráfico como imagem para usar em apresentações">🖼 Baixar imagem</button></div>
+            <div class="grafico" style="height:320px"><canvas id="gSwDem"></canvas></div></div>
+          <div><div class="sw-dem-cab"><b>Evolução dos percentuais</b><span class="mudo">% sobre o total de cada período</span></div>
+            <div class="grafico" style="height:320px"><canvas id="gSwHist"></canvas></div></div>
+        </div>` : ""}
         <div id="swHist"></div></div>`;
     const fatias = [["Fechados", w.fechados, COR_FECH], ["Em curso", w.em_curso, COR_CURSO], ["Pausados", w.pausados, COR_PAUSA], ["Outros", w.outros, COR_OUT]].filter((x) => x[1] > 0);
     grafico($("#gSw"), { type: "doughnut", data: { labels: fatias.map((x) => x[0]), datasets: [{ data: fatias.map((x) => x[1]), backgroundColor: fatias.map((x) => x[2]), borderColor: "#fff", borderWidth: 2 }] },
@@ -1371,6 +1377,38 @@
       linhas: serv.map(([t, v]) => ({ t, v, p: pct(v, w.total) })) });
     const hist = [...semanas].reverse();
     if (semanas.length > 1) {
+      // barras empilhadas por situação, com total e % atendidos no topo; a semana aberta fica em destaque
+      const rotP = (x) => { const a = fmtData(x.inicio).slice(0, 5), b = fmtData(x.fim).slice(0, 5); return `${a} a ${b}`; };
+      const sel = (cor) => hist.map((x) => (x.id === w.id ? cor : cor + "8c"));
+      const rotulosTopo = { id: "rotulosTopo", afterDatasetsDraw(ch) {
+        const { ctx } = ch, meta = ch.getDatasetMeta(ch.data.datasets.length - 1);
+        ctx.save(); ctx.textAlign = "center";
+        meta.data.forEach((bar, i) => {
+          const x = hist[i], topo = Math.min(...ch.data.datasets.map((_, k) => (ch.isDatasetVisible(k) && ch.getDatasetMeta(k).data[i] ? ch.getDatasetMeta(k).data[i].y : Infinity)));
+          ctx.fillStyle = "#1d2733"; ctx.font = "700 12px Segoe UI, Inter, sans-serif"; ctx.fillText(fmt(x.total), bar.x, topo - 18);
+          ctx.fillStyle = x.id === w.id ? "#3d7a0e" : "#5f6b76"; ctx.font = "600 11px Segoe UI, Inter, sans-serif"; ctx.fillText(fmtPct(pct(x.fechados, x.total)) + " atend.", bar.x, topo - 5);
+        });
+        ctx.restore(); } };
+      const pilha = (label, k, cor) => ({ label, data: hist.map((x) => x[k] || 0), backgroundColor: sel(cor), borderColor: "#fff", borderWidth: { top: 2 }, borderRadius: 3, stack: "s", maxBarThickness: 64 });
+      const dsDem = [pilha("Fechados", "fechados", COR_FECH), pilha("Em curso", "em_curso", COR_CURSO), pilha("Pausados", "pausados", COR_PAUSA)];
+      if (hist.some((x) => x.outros > 0)) dsDem.push(pilha("Outros", "outros", COR_OUT));
+      const gDem = grafico($("#gSwDem"), { type: "bar", data: { labels: hist.map(rotP), datasets: dsDem }, plugins: [rotulosTopo],
+        options: { maintainAspectRatio: false, layout: { padding: { top: 34 } }, interaction: { mode: "index", intersect: false },
+          plugins: { legend: { position: "bottom", labels: { boxWidth: 12, padding: 14 } },
+            tooltip: { callbacks: { title: (it) => periodo(hist[it[0].dataIndex]), label: (c) => ` ${c.dataset.label}: ${fmt(c.raw)} (${pct2(c.raw, hist[c.dataIndex].total)})`, footer: (it) => `Total: ${fmt(hist[it[0].dataIndex].total)}` } } },
+          scales: { x: { stacked: true, grid: { display: false } }, y: { stacked: true, beginAtZero: true, grid: { color: "#eef1f4" }, ticks: { callback: (v) => fmt(v) } } },
+          onClick: (e, els) => { if (els.length) { limparGraficos(); rSemanal(hist[els[0].index].id); } } } });
+      $("#swDemPng").onclick = () => {
+        // fundo branco e título para usar direto em slides/e-mail
+        const c = gDem.canvas, o = document.createElement("canvas");
+        o.width = c.width; o.height = c.height + 60 * (c.width / c.clientWidth);
+        const g = o.getContext("2d"), esc2 = c.width / c.clientWidth;
+        g.fillStyle = "#fff"; g.fillRect(0, 0, o.width, o.height);
+        g.fillStyle = "#14284b"; g.font = `700 ${18 * esc2}px Segoe UI, Inter, sans-serif`; g.fillText("Demonstrativo das semanas — chamados por situação", 16 * esc2, 28 * esc2);
+        g.fillStyle = "#6b7682"; g.font = `${12 * esc2}px Segoe UI, Inter, sans-serif`; g.fillText(`${periodo(hist[0])} até ${periodo(hist[hist.length - 1])}`, 16 * esc2, 47 * esc2);
+        g.drawImage(c, 0, 60 * esc2);
+        const a = document.createElement("a"); a.href = o.toDataURL("image/png"); a.download = "Demonstrativo das semanas.png"; a.click();
+      };
       const ln = (label, data, cor) => ({ label, data, borderColor: cor, backgroundColor: cor, borderWidth: 2, pointRadius: 4, tension: 0.25 });
       grafico($("#gSwHist"), { type: "line", data: { labels: hist.map((x) => fmtData(x.fim).slice(0, 5)), datasets: [ln("% Atendidos", hist.map((x) => round(pct(x.fechados, x.total))), COR_FECH), ln("% Pausados", hist.map((x) => round(pct(x.pausados, x.total))), COR_PAUSA), ln("% Em curso", hist.map((x) => round(pct(x.em_curso, x.total))), COR_CURSO)] },
         options: { interaction: { mode: "index", intersect: false }, plugins: { legend: { position: "bottom" }, tooltip: { callbacks: { title: (it) => periodo(hist[it[0].dataIndex]), label: (c) => ` ${c.dataset.label}: ${fmtPct(c.raw)}` } } }, scales: { x: { grid: { display: false } }, y: { min: 0, max: 100, ticks: { callback: (v) => v + "%" } } } } });

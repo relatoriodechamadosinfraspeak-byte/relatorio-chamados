@@ -256,3 +256,10 @@ tr.linha-ok td { background: #f4faec; }
 .quadro-est .qe-cab > div + div, .quadro-est .qe-val > div + div { border-left: 1px solid #1f2329; }
 .quadro-est .qe-val > div { text-align: center; padding: 12px; font-size: 22px; }
 .quadro-est .qe-val.qe-um { grid-template-columns: 1fr; border-bottom: 0; }
+
+/* demonstrativo das semanas */
+.sw-dem { display: grid; grid-template-columns: 1.4fr 1fr; gap: 22px; margin-bottom: 16px; }
+.sw-dem-cab { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
+.sw-dem-cab span { font-size: .82rem; }
+.sw-dem-cab button { margin-left: auto; padding: 5px 10px; font-size: .82rem; }
+@media (max-width: 1000px) { .sw-dem { grid-template-columns: 1fr; } }
