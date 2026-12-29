@@ -647,6 +647,97 @@
   /* =================== ESTOQUE CIMI (Entrada / Saída / Saldo) =================== */
   const fmtR = (n) => (n == null || isNaN(n) ? "—" : Number(n).toLocaleString("pt-BR", { style: "currency", currency: "BRL" }));
   const NOME_EST = { entrada: "Entrada", saida: "Saída", saldo: "Saldo Geral em Estoque" };
+  /* quadro do balanço: saldo anterior + entrada = subtotal; subtotal − saída = saldo calculado x saldo enviado */
+  function resumoAnoHtml(R, ano) {
+    if (!R.ultimo || R.informado == null) return "";
+    const mesN = MESES[R.ultimo.mes - 1].toLowerCase();
+    const mov = Math.round((R.entradasAte - R.saidasAte) * 100) / 100, dif = Math.round((R.informado - mov) * 100) / 100;
+    return `<div class="bal-resumo">
+      <div class="bal-tit">📋 Resumo do ano ${ano}</div>
+      <table><tbody>
+        <tr><td>Total das entradas até ${mesN}</td><td>${fmtR(R.entradasAte)}</td></tr>
+        <tr><td>Total das saídas até ${mesN}</td><td>${fmtR(R.saidasAte)}</td></tr>
+        <tr class="mov"><td>Entradas − saídas</td><td>${fmtR(mov)}</td></tr>
+        <tr><td>Saldo em estoque até ${mesN}</td><td><b>${fmtR(R.informado)}</b></td></tr>
+        <tr class="${Math.abs(dif) > 1 ? "div" : "ok"}"><td>Divergência</td><td><b>${fmtR(Math.abs(dif))} ${dif > 0 ? "a mais" : dif < 0 ? "a menos" : ""} em estoque</b></td></tr>
+      </tbody></table>
+      ${Math.abs(dif) > 1 ? `<p>Deu uma divergência de <b>${fmtR(Math.abs(dif))} ${dif > 0 ? "a mais" : "a menos"} em estoque</b>, possivelmente por falta de baixa ou falha no sistema de entrada e saída.</p>` : `<p>O saldo em estoque é igual a entradas − saídas.</p>`}
+      ${R.inicial != null ? `<p class="mudo" style="font-size:.82rem">Esta conta considera só o movimento do ano. Somando o saldo de Dezembro/${ano - 1} (${fmtR(R.inicial)}), o saldo esperado seria ${fmtR(R.calcFinal)} — veja o balanço mês a mês abaixo.</p>` : ""}
+    </div>`;
+  }
+
+  function balancoHtml(bal, geral, m, ano) {
+    const R = bal.resumo, mesN = (o) => (o ? MESES[o.mes - 1] : "");
+    const caixa = (passos) => `<div class="bal-passos">${passos.map(([t, val, sub, cls]) => `<div class="${cls || ""}"><span>${t}</span><b>${typeof val === "string" ? val : fmtR(val)}</b><em>${sub || ""}</em></div>`).join("")}</div>`;
+    const sinal = (d) => (d == null ? "—" : (d > 0 ? "+" : d < 0 ? "−" : "") + fmtR(Math.abs(d)));
+    const campoIni = S.adm ? `<div class="bal-ini sem-imprimir"><label>Saldo de Dezembro/${ano - 1} (saldo inicial do ano): <input id="estSaldoIni" value="${R.inicial == null ? "" : R.inicial.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}" placeholder="ex.: 409.922,24" /></label><button id="estSaldoIniOk" class="pequeno">Gravar</button></div>` : "";
+    if (geral) {
+      if (R.inicial == null) return `<div class="bal-box"><div class="bal-tit">⚖️ Balanço geral ${ano}</div>
+        <div class="aviso info" style="margin:0 0 10px">Para o balanço, informe o <b>saldo de Dezembro/${ano - 1}</b> (saldo em estoque no fim do ano anterior). Ele é o ponto de partida de Janeiro.</div>${campoIni}
+        <div id="estPontos" class="bal-pontos"></div></div>`;
+      const temDiv = R.dif != null && Math.abs(R.dif) > bal.tol;
+      return `<div class="bal-box">
+        <div class="bal-tit">⚖️ Balanço geral ${ano} (Dezembro/${ano - 1} a ${mesN(R.ultimo)})</div>
+        <div class="bal-formula"><b>Saldo anterior + Entradas − Saídas = Saldo calculado → comparado com o saldo enviado</b>
+          <span>${fmtR(R.inicial)} (Dez/${ano - 1}) + ${fmtR(R.entradasAte)} − ${fmtR(R.saidasAte)} = <b>${fmtR(R.calcFinal)}</b> · saldo enviado em ${mesN(R.ultimo)}: <b>${fmtR(R.informado)}</b> · divergência: <b class="${temDiv ? "neg" : ""}">${sinal(R.dif)}</b></span></div>
+        ${caixa([[`Saldo Dezembro/${ano - 1}`, R.inicial, "saldo inicial", "dest"], ["+ Entradas", R.entradasAte, `Jan a ${mesN(R.ultimo)}`], ["− Saídas", R.saidasAte, `Jan a ${mesN(R.ultimo)}`], ["= Saldo calculado", R.calcFinal, `fim de ${mesN(R.ultimo)}`], ["Saldo enviado", R.informado, `planilha de ${mesN(R.ultimo)}`], ["Divergência", sinal(R.dif), temDiv ? `soma das divergências dos ${bal.linhas.filter((l) => l.dif != null).length} meses` : "confere", temDiv ? "div" : "ok"]])}
+        ${R.nDiv ? `<div class="aviso alerta" style="margin:12px 0 0">⚠ <b>Possível divergência em ${R.nDiv} mês(es)</b> — veja a coluna "Divergência" no mês a mês. Causas comuns: itens de nota que não entram no estoque (aplicação direta), saídas fora da planilha de Saída, ajustes de inventário, custo diferente entre saída e saldo, ou planilha de saldo tirada em outra data.</div>` : `<div class="aviso ok" style="margin:12px 0 0">✔ Todos os meses fecham: saldo anterior + entrada − saída = saldo enviado.</div>`}
+        ${campoIni}
+        <div id="estPontos" class="bal-pontos"><div class="mudo">Conferindo os itens das planilhas…</div></div></div>`;
+    }
+    const L = bal.linhas.find((l) => l.mes === m.mes && l.ano === m.ano);
+    if (!L) return "";
+    const titulo = `Balanço de ${nomeMes(m.ano, m.mes)}`;
+    if (L.ant == null) return `<div class="bal-box"><div class="bal-tit">⚖️ ${titulo}</div><div class="aviso info" style="margin:0 0 10px">${esc(L.obs.join(" · ") || "Falta o saldo do mês anterior.")}</div>${L.mes === 1 ? campoIni : ""}<div id="estPontos" class="bal-pontos"></div></div>`;
+    const temDiv = L.dif != null && Math.abs(L.dif) > bal.tol;
+    const antN = L.mes === 1 ? `Dezembro/${L.ano - 1}` : MESES[L.mes - 2];
+    return `<div class="bal-box">
+      <div class="bal-tit">⚖️ ${titulo}</div>
+      <div class="bal-formula"><b>Saldo anterior + Entrada = Subtotal · Subtotal − Saída = Saldo calculado</b>
+        <span>${antN} tinha o saldo de ${fmtR(L.ant)}; houve entrada de ${fmtR(L.e)} em ${MESES[L.mes - 1]}, totalizando ${fmtR(L.sub)}, e saída de ${fmtR(L.s)}, restando ${fmtR(L.calc)}. O saldo enviado foi ${fmtR(L.t)}: ${L.dif == null ? "—" : temDiv ? `divergência de <b class="neg">${sinal(L.dif)}</b>` : "<b>confere</b>"}.</span></div>
+      ${caixa([[`Saldo ${antN}`, L.ant, "saldo anterior", "dest"], ["+ Entrada", L.e, "do mês"], ["= Subtotal", L.sub, ""], ["− Saída", L.s, "do mês"], ["= Saldo calculado", L.calc, "fim do mês"], ["Saldo enviado", L.t, "planilha de saldo"], ["Divergência", sinal(L.dif), temDiv ? (L.dif < 0 ? "saldo enviado MENOR" : "saldo enviado MAIOR") : "confere", L.dif == null ? "" : temDiv ? "div" : "ok"]])}
+      ${L.mes === 1 ? campoIni : ""}
+      <div id="estPontos" class="bal-pontos"><div class="mudo">Conferindo os itens das planilhas…</div></div></div>`;
+  }
+
+  /* conferência item a item (linhas repetidas, datas fora do mês, produto a produto) */
+  async function conferirItensEstoque(doAno, m, bal) {
+    const alvo = $("#estPontos"); if (!alvo) return;
+    const alvoMeses = m ? doAno.filter((x) => x === m || (x.ano * 12 + x.mes === m.ano * 12 + m.mes - 1)) : doAno;
+    const itens = {};
+    try {
+      await Promise.all(alvoMeses.map(async (x) => { const l = await DB.itensEstoque(x.ano, x.mes); itens[chave(x.ano, x.mes)] = Object.fromEntries(l.map((i) => [i.tipo, i.itens || []])); }));
+    } catch (e) { alvo.innerHTML = `<div class="aviso erro">Não consegui ler os itens: ${esc(e.message)}</div>`; return; }
+    const pontos = [], resumoSo = [];
+    let produtos = [];
+    const lista = m ? [m] : doAno;
+    lista.forEach((x) => {
+      const k = chave(x.ano, x.mes), pk = x.mes === 1 ? chave(x.ano - 1, 12) : chave(x.ano, x.mes - 1);
+      const c = Estoque.conferirItens(x.ano, x.mes, itens[k], itens[pk]);
+      c.pontos.forEach((p) => pontos.push({ ...p, mes: x.mes, ano: x.ano }));
+      if (m) produtos = c.produtos;
+      const L = bal.linhas.find((l) => l.mes === x.mes && l.ano === x.ano);
+      if (L && L.sit === "div") pontos.unshift({ nivel: "alerta", mes: x.mes, ano: x.ano, txt: `saldo anterior ${fmtR(L.ant)} + entrada ${fmtR(L.e)} − saída ${fmtR(L.s)} = ${fmtR(L.calc)}; saldo enviado ${fmtR(L.t)} → divergência de ${L.dif > 0 ? "+" : "−"}${fmtR(Math.abs(L.dif))}.` });
+      const semItens = ["entrada", "saida", "saldo"].filter((t) => x.t[t] && !(itens[k] && (itens[k][t] || []).length));
+      if (semItens.length && semItens.length === ["entrada", "saida", "saldo"].filter((t) => x.t[t]).length) resumoSo.push(x);
+    });
+    // meses que vieram só pelo quadro-resumo: uma linha só
+    if (resumoSo.length) pontos.push({ nivel: "info", mes: resumoSo[0].mes, ano: resumoSo[0].ano, txt: `${resumoSo.length === 1 ? "Mês enviado" : `${resumoSo.map((x) => MESES[x.mes - 1]).join(", ")} enviados`} pelo quadro-resumo (só totais): a conferência é feita só pelos totais, sem item a item.`, fixo: 1 });
+    pontos.sort((a, b) => (b.fixo || 0) - (a.fixo || 0) || a.ano * 12 + a.mes - (b.ano * 12 + b.mes) || (a.nivel === "alerta" ? -1 : 1));
+    S.estPontos = pontos.map((p) => ({ ...p, n: p.fixo ? "Geral" : MESES[p.mes - 1] }));
+    alvo.innerHTML = `<h4>Pontos a verificar ${pontos.filter((p) => p.nivel === "alerta").length ? `<span class="selo-bal div">${pontos.filter((p) => p.nivel === "alerta").length} alerta(s)</span>` : '<span class="selo-bal ok">nenhum alerta</span>'}</h4>
+      ${pontos.length ? `<ul>${pontos.map((p) => `<li class="${p.nivel}">${p.fixo ? "" : `<b>${MESES[p.mes - 1]}:</b> `}${esc(p.txt)}</li>`).join("")}</ul>` : '<div class="mudo">Nenhum ponto de atenção nas planilhas enviadas.</div>'}
+      ${m && produtos.length ? `<h4 style="margin-top:12px">Produtos com diferença em ${nomeMes(m.ano, m.mes)} <small class="mudo">(saldo anterior + entradas − saídas ≠ saldo do mês)</small> <button class="pequeno sem-imprimir" id="estDifCsv">⬇ Lista completa (CSV)</button></h4><div id="tabEstDif"></div>` : ""}`;
+    if (m && produtos.length) {
+      const f3 = (n) => fmt(Math.round(n * 1000) / 1000);
+      tabela($("#tabEstDif"), { colunas: [{ t: "Código", k: "cod" }, { t: "Descrição", k: "desc" }, { t: "Saldo ant.", k: "qa", num: 1, fmt: (r) => f3(r.qa) }, { t: "+ Entr.", k: "qe", num: 1, fmt: (r) => f3(r.qe) }, { t: "− Saída", k: "qs", num: 1, fmt: (r) => f3(r.qs) },
+        { t: "= Esperado", k: "esperado", num: 1, fmt: (r) => f3(r.esperado) }, { t: "Saldo atual", k: "qt", num: 1, fmt: (r) => `<b>${f3(r.qt)}</b>` }, { t: "Dif. qtd", k: "dq", num: 1, fmt: (r) => `<b class="neg">${r.dq > 0 ? "+" : ""}${f3(r.dq)}</b>` }, { t: "Dif. valor (aprox.)", k: "dv", num: 1, fmt: (r) => fmtR(r.dv) }],
+        linhas: produtos.slice(0, 20), rodape: { cod: `${produtos.length} produtos`, desc: produtos.length > 20 ? "(mostrando os 20 maiores)" : "", dv: fmtR(produtos.reduce((a, p) => a + p.dv, 0)) } });
+      $("#estDifCsv").onclick = () => baixarCSV(`estoque_diferencas_${m.ano}-${String(m.mes).padStart(2, "0")}.csv`, ["Código", "Descrição", "Saldo anterior", "Entradas", "Saídas", "Esperado", "Saldo atual", "Diferença qtd", "Diferença valor aprox."],
+        produtos.map((p) => [p.cod, p.desc, p.qa, p.qe, p.qs, p.esperado, p.qt, p.dq, p.dv]));
+    }
+  }
+
   async function rEstoque() {
     let lista = [], erro = null;
     try { lista = await DB.listarEstoque(); } catch (e) { erro = e; }
@@ -667,6 +758,10 @@
     const Sd = geral ? doAno.reduce((s2, x) => s2 + (v(x, "saida") || 0), 0) : v(m, "saida");
     const T = geral ? (ultSaldo ? v(ultSaldo, "saldo") : null) : v(m, "saldo");
     const rotulo = geral ? `Geral ${ano}` : m ? nomeMes(m.ano, m.mes) : "";
+    // saldo inicial do ano = saldo de Dezembro do ano anterior (enviado ou informado pelo ADM)
+    const dezAnt = meses[chave(ano - 1, 12)];
+    const saldoIni = dezAnt && dezAnt.t.saldo ? +dezAnt.t.saldo.valor : null;
+    const bal = Estoque.balanco(doAno.map((x) => ({ ano: x.ano, mes: x.mes, e: v(x, "entrada"), s: v(x, "saida"), t: v(x, "saldo") })), saldoIni);
     const tabelaFalta = erro && /rel_estoque/.test(erro.message);
     let html = `<div class="cabecalho-pag"><h2>Estoque CIMI — Entrada / Saída / Saldo${rotulo ? ` — ${rotulo}` : ""}</h2>
       ${ordem.length ? `<label>Mês: <select id="estMes">${anos.map((a) => `<option value="A${a}" ${geral && ano === a ? "selected" : ""}>📊 Geral ${a} (todos os meses)</option>`).join("")}${[...ordem].reverse().map((x) => `<option value="${chave(x.ano, x.mes)}" ${!geral && S.estSel === chave(x.ano, x.mes) ? "selected" : ""}>${nomeMes(x.ano, x.mes)}</option>`).join("")}</select></label>
@@ -687,12 +782,16 @@
         <div class="qe-tit">SALDO EM ESTOQUE${geral && ultSaldo ? ` <span style="font-weight:400;font-size:13px">(saldo de ${nomeMes(ultSaldo.ano, ultSaldo.mes)})</span>` : ""}</div>
         <div class="qe-val qe-um"><div>${falta(T)}</div></div>
       </div>
+      ${geral ? resumoAnoHtml(bal.resumo, ano) : ""}
+      ${balancoHtml(bal, geral, m, ano)}
+      <div class="cartao" style="margin:0 0 18px"><h3>Movimento do estoque mês a mês — ${ano}</h3>
+        <div class="sub">Saldo anterior + o que entrou − o que saiu = o que restou. O que restou deveria ser igual ao saldo enviado, que passa para o próximo mês; a diferença é a possível divergência.</div><div id="tabEstMes"></div></div>
       ${!geral ? `<div class="mudo" style="text-align:center;margin:-6px 0 14px">${["entrada", "saida", "saldo"].map((t) => m.t[t] ? `${NOME_EST[t]}: ${m.t[t].n_itens ? `${fmt(m.t[t].n_itens)} itens · qtd ${fmt(+m.t[t].quantidade)}` : "valor do quadro-resumo (sem lista de itens)"}${m.t[t].arquivo ? ` · <i>${esc(m.t[t].arquivo)}</i>` : ""}` : `${NOME_EST[t]}: não enviado`).join("<br>")}</div>` : ""}
       <div class="grade g2">
         <div class="cartao"><h3>Entrada x Saída — ${ano}</h3><div class="sub">Valor por mês (R$)</div><div class="grafico"><canvas id="gEst"></canvas></div></div>
         <div class="cartao"><h3>Saldo em estoque — ${ano}</h3><div class="sub">Valor do estoque no fim de cada mês (R$)</div><div class="grafico"><canvas id="gSaldo"></canvas></div></div>
       </div>
-      <div class="cartao" style="margin-top:18px"><h3>Mês a mês — ${ano}</h3><div class="sub">Entrada e saída do mês e o saldo em estoque</div><div id="tabEstMes"></div></div>
+
       ${!geral ? `<div class="cartao" style="margin-top:18px"><h3>Itens do mês</h3><div class="sub">Maiores valores de cada planilha — use ⬇ para baixar a lista completa</div>
         <div class="modos sem-imprimir" style="margin:6px 0 10px">${["entrada", "saida", "saldo"].filter((t) => m.t[t]).map((t, i) => `<button class="modo ${(S.estAba || "entrada") === t || (!m.t[S.estAba || "entrada"] && i === 0) ? "ativa" : ""}" data-esta="${t}">${NOME_EST[t]}</button>`).join("")}
         <button class="sem-imprimir" id="estCsv">⬇ Baixar lista completa (CSV)</button></div><div id="tabEstItens"><div class="mudo">Carregando…</div></div></div>` : ""}
@@ -706,13 +805,32 @@
       options: { plugins: { legend: { position: "bottom" }, tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${fmtR(c.parsed.y)}` } } }, scales: { x: eixoX(), y: { beginAtZero: true } } } });
     grafico($("#gSaldo"), { type: "bar", data: { labels: lab, datasets: [{ label: "Saldo em estoque", data: doAno.map((x) => v(x, "saldo")), backgroundColor: "#3f474f", ...barraOpts }] },
       options: { plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => fmtR(c.parsed.y) } } }, scales: { x: eixoX(), y: { beginAtZero: true } } } });
-    tabela($("#tabEstMes"), { colunas: [{ t: "Mês", k: "n" }, { t: "Entrada", k: "e", num: 1, fmt: (r) => fmtR(r.e) }, { t: "Saída", k: "s", num: 1, fmt: (r) => fmtR(r.s) }, { t: "Saldo em estoque", k: "t", num: 1, fmt: (r) => `<b>${fmtR(r.t)}</b>` }],
-      linhas: doAno.map((x) => ({ n: MESES[x.mes - 1], e: v(x, "entrada"), s: v(x, "saida"), t: v(x, "saldo") })),
-      rodape: { n: "TOTAL", e: fmtR(doAno.reduce((s2, x) => s2 + (v(x, "entrada") || 0), 0)), s: fmtR(doAno.reduce((s2, x) => s2 + (v(x, "saida") || 0), 0)), t: ultSaldo ? `${fmtR(v(ultSaldo, "saldo"))} (${MESES[ultSaldo.mes - 1]})` : "—" } });
+    const SIT = { ok: '<span class="selo-bal ok">✔ confere</span>', div: '<span class="selo-bal div">⚠ divergência</span>', falta: '<span class="selo-bal falta">… falta dado</span>', inicial: '<span class="selo-bal falta">falta saldo inicial</span>' };
+    const sinal = (d) => (d == null ? "—" : (d > 0 ? "+" : d < 0 ? "−" : "") + fmtR(Math.abs(d)));
+    tabela($("#tabEstMes"), { colunas: [{ t: "Mês", k: "n", fmt: (r) => `<b>${r.n}</b>` },
+      { t: "Saldo anterior", k: "ant", num: 1, fmt: (r) => fmtR(r.ant) },
+      { t: "+ Entrou", k: "e", num: 1, fmt: (r) => `<span class="pos">${fmtR(r.e)}</span>` },
+      { t: "− Saiu", k: "s", num: 1, fmt: (r) => `<span class="sai">${fmtR(r.s)}</span>` },
+      { t: "= Restou (calculado)", k: "calc", num: 1, fmt: (r) => fmtR(r.calc) },
+      { t: "Saldo enviado → próximo mês", k: "t", num: 1, fmt: (r) => `<b>${fmtR(r.t)}</b>` },
+      { t: "Possível divergência", k: "dif", num: 1, fmt: (r) => (r.dif == null ? `<span class="mudo">${esc(r.obs[0] || "—")}</span>` : `<b class="${Math.abs(r.dif) > bal.tol ? "neg" : "okv"}">${Math.abs(r.dif) > bal.tol ? sinal(r.dif) : "✔ confere"}</b>`) }],
+      linhas: bal.linhas.map((l) => ({ ...l, n: MESES[l.mes - 1] })),
+      rodape: { n: "TOTAL", ant: bal.resumo.inicial == null ? "" : `${fmtR(bal.resumo.inicial)} (Dez/${ano - 1})`, e: fmtR(bal.resumo.entradas), s: fmtR(bal.resumo.saidas), calc: "", t: ultSaldo ? `${fmtR(v(ultSaldo, "saldo"))} (${MESES[ultSaldo.mes - 1]})` : "—",
+        dif: sinal(bal.resumo.somaDif) } });
+    if (!geral && m) $("#tabEstMes").querySelectorAll("tbody tr").forEach((tr, i) => tr.classList.toggle("linha-sel", bal.linhas[i] && bal.linhas[i].mes === m.mes));
+    // gravar o saldo inicial (Dezembro do ano anterior)
+    if ($("#estSaldoIniOk")) $("#estSaldoIniOk").onclick = async () => {
+      const txt = $("#estSaldoIni").value.trim(), val = parseFloat(txt.replace(/[R$\s.]/g, "").replace(",", "."));
+      if (isNaN(val)) { alert("Digite o valor do saldo, ex.: 409.922,24"); return; }
+      try { await DB.salvarEstoque({ ano: ano - 1, mes: 12, tipo: "saldo", valor: Math.round(val * 100) / 100, quantidade: 0, itens: [] }, { arquivo: "saldo inicial informado no balanço", usuario: S.usuario ? usuarioCurto(S.usuario.email) : "" }); rEstoque(); }
+      catch (e) { alert("Erro ao gravar: " + e.message); }
+    };
+    conferirItensEstoque(doAno, geral ? null : m, bal);
     $("#estMes").onchange = (e) => { const val = e.target.value; S.estSel = val.startsWith("A") ? val : +val; rEstoque(); };
     if ($("#estImp")) $("#estImp").onclick = abrirImportEstoque;
     ligarRelatorios("estoque", () => ({ rotulo: geral ? `Geral ${ano}` : nomeMes(m.ano, m.mes), arq: geral ? `Geral-${ano}` : `${String(m.mes).padStart(2, "0")}-${m.ano}`, entrada: E, saida: Sd, saldo: T,
-      meses: doAno.map((x) => ({ n: MESES[x.mes - 1], e: v(x, "entrada"), s: v(x, "saida"), t: v(x, "saldo") })) }));
+      meses: doAno.map((x) => ({ n: MESES[x.mes - 1], e: v(x, "entrada"), s: v(x, "saida"), t: v(x, "saldo") })),
+      balanco: { ...bal, linhas: bal.linhas.map((l) => ({ ...l, n: MESES[l.mes - 1] })), mesSel: geral ? null : m.mes, pontos: S.estPontos || [] } }));
     document.querySelectorAll("[data-estdel]").forEach((b) => (b.onclick = async () => {
       const [a, ms, t] = b.dataset.estdel.split("-");
       if (!confirm(`Excluir a planilha de ${NOME_EST[t]} de ${nomeMes(+a, +ms)}?`)) return;

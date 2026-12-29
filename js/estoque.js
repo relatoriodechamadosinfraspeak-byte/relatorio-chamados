@@ -106,5 +106,96 @@
     return [reg("entrada", valorBR(antes[0])), reg("saida", valorBR(antes[1])), reg("saldo", valorBR(depois[0]))];
   }
 
-  window.Estoque = { ler, lerResumo };
+  /* ---------- BALANÇO E CONFERÊNCIA ----------
+     Para cada mês: saldo do mês anterior + entradas − saídas = saldo esperado.
+     Se o saldo informado na planilha for diferente, a diferença é uma possível divergência. */
+  const TOL = 1; // R$ 1,00 de tolerância (arredondamentos)
+  const r2 = (v) => Math.round(v * 100) / 100;
+  function balanco(meses, saldoInicial) {
+    // meses: [{ano, mes, e, s, t}] em ordem (e/s/t podem ser null = não enviado)
+    // Cada mês: saldo anterior + entrada = subtotal; subtotal − saída = saldo calculado; comparado com o saldo enviado.
+    // O saldo anterior do 1º mês é o saldo inicial (ex.: Dezembro do ano anterior); dos demais, o saldo enviado no mês anterior.
+    const linhas = [];
+    let ant = saldoInicial != null && !isNaN(saldoInicial) ? +saldoInicial : null;
+    meses.forEach((x, i) => {
+      const L = { ano: x.ano, mes: x.mes, e: x.e, s: x.s, t: x.t, ant: null, sub: null, calc: null, dif: null, sit: "ok", obs: [] };
+      const anterior = i > 0 ? meses[i - 1] : null;
+      const seguido = !anterior || anterior.ano * 12 + anterior.mes + 1 === x.ano * 12 + x.mes;
+      if (x.e == null) L.obs.push("Entrada não enviada");
+      if (x.s == null) L.obs.push("Saída não enviada");
+      if (x.t == null) L.obs.push("Saldo não enviado");
+      if (!seguido) { ant = null; L.obs.push("mês anterior não enviado"); }
+      if (ant == null) { L.sit = i === 0 ? "inicial" : "falta"; if (i === 0) L.obs.unshift("informe o saldo inicial (Dezembro do ano anterior)"); }
+      else {
+        L.ant = r2(ant); L.sub = r2(ant + (x.e || 0)); L.calc = r2(L.sub - (x.s || 0));
+        if (x.t != null) L.dif = r2(x.t - L.calc);
+        if (L.obs.length) L.sit = "falta";
+        else if (Math.abs(L.dif) > TOL) L.sit = "div";
+      }
+      linhas.push(L);
+      ant = x.t != null ? x.t : null;
+    });
+    const comSaldo = meses.filter((x) => x.t != null), ult = comSaldo[comSaldo.length - 1], prim = meses[0];
+    const ate = (x) => meses.filter((y) => y.ano * 12 + y.mes <= x.ano * 12 + x.mes);
+    const soma = (L, k) => r2(L.reduce((a, y) => a + (y[k] || 0), 0));
+    const eAte = ult ? soma(ate(ult), "e") : soma(meses, "e"), sAte = ult ? soma(ate(ult), "s") : soma(meses, "s");
+    const ini = saldoInicial != null && !isNaN(saldoInicial) ? r2(+saldoInicial) : null;
+    const calcFinal = ini == null ? null : r2(ini + eAte - sAte);
+    const resumo = { inicial: ini, primeiro: prim ? { ano: prim.ano, mes: prim.mes } : null, ultimo: ult ? { ano: ult.ano, mes: ult.mes } : null,
+      entradas: soma(meses, "e"), saidas: soma(meses, "s"), entradasAte: eAte, saidasAte: sAte, calcFinal, informado: ult ? ult.t : null,
+      dif: calcFinal == null || !ult ? null : r2(ult.t - calcFinal),
+      somaDif: r2(linhas.reduce((a, l) => a + (l.dif || 0), 0)),
+      nDiv: linhas.filter((l) => l.sit === "div").length, nFalta: linhas.filter((l) => l.sit === "falta").length };
+    return { linhas, resumo, tol: TOL };
+  }
+
+  /* conferência dos itens de um mês (quando as planilhas vieram com a lista de itens) */
+  const chaveProd = (it) => (String(it[0] || "").trim() || N(it[1] || ""));
+  function conferirItens(ano, mes, atual, anterior) {
+    // atual/anterior: { entrada: [...itens], saida: [...], saldo: [...] }
+    const pontos = [];
+    const lista = (t) => (atual && atual[t]) || [];
+    ["entrada", "saida"].forEach((t) => {
+      const its = lista(t);
+      if (!its.length) return;
+      const nome = t === "entrada" ? "Entrada" : "Saída";
+      // linhas repetidas (mesmo código, descrição, quantidade, valor e data)
+      const vistos = {}; let nRep = 0, vRep = 0;
+      its.forEach((it) => { const k = it.join("|"); if (vistos[k]) { nRep++; vRep += +it[3] || 0; } vistos[k] = 1; });
+      if (nRep) pontos.push({ nivel: "alerta", txt: `${nome}: ${nRep} linha(s) repetidas (mesmo produto, quantidade, valor e data) somando ${brl(vRep)} — pode ser lançamento em dobro ou ${t === "entrada" ? "o mesmo item em notas diferentes" : "duas retiradas iguais no mesmo dia"}; confira.` });
+      // datas fora do mês
+      const fora = its.filter((it) => it[4] && (+it[4].slice(0, 4) !== ano || +it[4].slice(5, 7) !== mes));
+      if (fora.length) pontos.push({ nivel: "alerta", txt: `${nome}: ${fora.length} item(ns) com data fora do mês, somando ${brl(fora.reduce((a, it) => a + (+it[3] || 0), 0))}.` });
+      const zero = its.filter((it) => !(+it[3] > 0));
+      if (zero.length) pontos.push({ nivel: "info", txt: `${nome}: ${zero.length} item(ns) com valor zerado ou negativo.` });
+    });
+    const sal = lista("saldo");
+    if (sal.length) {
+      const neg = sal.filter((it) => +it[2] < 0 || +it[3] < 0);
+      if (neg.length) pontos.push({ nivel: "alerta", txt: `Saldo: ${neg.length} produto(s) com quantidade ou valor negativo.` });
+      const semValor = sal.filter((it) => +it[2] > 0 && !(+it[3] > 0));
+      if (semValor.length) pontos.push({ nivel: "info", txt: `Saldo: ${semValor.length} produto(s) com quantidade em estoque mas sem valor.` });
+    }
+    // produto a produto: saldo anterior + entrada − saída = saldo atual (em quantidade)
+    let produtos = [];
+    const salAnt = (anterior && anterior.saldo) || [];
+    if (sal.length && salAnt.length && (lista("entrada").length || lista("saida").length)) {
+      const P = {};
+      const g = (it) => { const k = chaveProd(it); return (P[k] = P[k] || { cod: it[0], desc: it[1], qa: 0, qe: 0, qs: 0, qt: 0, vt: 0, va: 0 }); };
+      salAnt.forEach((it) => { const p = g(it); p.qa += +it[2] || 0; p.va += +it[3] || 0; });
+      lista("entrada").forEach((it) => { g(it).qe += +it[2] || 0; });
+      lista("saida").forEach((it) => { g(it).qs += Math.abs(+it[2] || 0); });
+      sal.forEach((it) => { const p = g(it); p.qt += +it[2] || 0; p.vt += +it[3] || 0; });
+      produtos = Object.values(P).map((p) => {
+        const esp = p.qa + p.qe - p.qs, dq = Math.round((p.qt - esp) * 1000) / 1000;
+        const unit = p.qt ? p.vt / p.qt : p.qa ? p.va / p.qa : 0;
+        return { ...p, esperado: Math.round(esp * 1000) / 1000, dq, dv: r2(dq * unit) };
+      }).filter((p) => Math.abs(p.dq) > 0.001).sort((a, b) => Math.abs(b.dv) - Math.abs(a.dv) || Math.abs(b.dq) - Math.abs(a.dq));
+      if (produtos.length) pontos.push({ nivel: "alerta", txt: `${produtos.length} produto(s) com quantidade em estoque diferente de (saldo anterior + entradas − saídas). Veja a lista "Produtos com diferença".` });
+    }
+    return { pontos, produtos };
+  }
+  const brl = (v) => Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+  window.Estoque = { ler, lerResumo, balanco, conferirItens };
 })();

@@ -263,3 +263,34 @@ tr.linha-ok td { background: #f4faec; }
 .sw-dem-cab span { font-size: .82rem; }
 .sw-dem-cab button { margin-left: auto; padding: 5px 10px; font-size: .82rem; }
 @media (max-width: 1000px) { .sw-dem { grid-template-columns: 1fr; } }
+
+/* balanço do estoque */
+.bal-box { background: #fff; border: 1px solid #e3e7eb; border-radius: 14px; padding: 16px 18px; margin: 0 0 18px; }
+.bal-tit { font-weight: 800; font-size: 1.05rem; color: #14284b; margin-bottom: 10px; }
+.bal-passos { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.bal-passos > div { background: #f5f7fa; border-radius: 10px; padding: 10px 12px; }
+.bal-passos span { display: block; font-size: .75rem; font-weight: 700; color: #56606a; text-transform: uppercase; letter-spacing: .03em; }
+.bal-passos b { display: block; font-size: 1.15rem; color: #14284b; margin: 2px 0; }
+.bal-passos em { font-style: normal; font-size: .74rem; color: #7a848d; }
+.bal-passos .ok { background: #eef6e4; } .bal-passos .ok b { color: #3d7a0e; }
+.bal-passos .div { background: #fdeceb; } .bal-passos .div b { color: #b3261e; }
+.bal-pontos { margin-top: 12px; } .bal-pontos h4 { margin: 0 0 6px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.bal-pontos ul { margin: 0; padding-left: 18px; } .bal-pontos li { margin: 3px 0; font-size: .9rem; }
+.bal-pontos li.alerta { color: #8c1d16; } .bal-pontos li.info { color: #4b5560; }
+.selo-bal { display: inline-block; font-size: .74rem; font-weight: 700; padding: 2px 8px; border-radius: 10px; white-space: nowrap; }
+.selo-bal.ok { background: #e6f2d9; color: #3d7a0e; } .selo-bal.div { background: #fbe1df; color: #b3261e; } .selo-bal.falta { background: #fff1d6; color: #9a5800; } .selo-bal.base { background: #e8edf4; color: #14284b; }
+b.neg { color: #b3261e; }
+tr.linha-sel td { background: #fff8e6 !important; }
+@media (max-width: 1000px) { .bal-passos { grid-template-columns: repeat(3, 1fr); } }
+.bal-formula { background: #f5f7fa; border-left: 4px solid #14284b; border-radius: 8px; padding: 10px 14px; margin-bottom: 10px; }
+.bal-formula > b { display: block; color: #14284b; font-size: 1.02rem; } .bal-formula span b { color: #14284b; } .bal-formula span { display: block; margin-top: 4px; font-size: .9rem; color: #2d3742; }
+.bal-passos .dest { background: #e8edf4; } .bal-passos .dest b { color: #14284b; }
+.bal-ini { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 10px; font-size: .88rem; }
+.bal-ini input { width: 150px; padding: 5px 8px; border: 1px solid #d5dbe1; border-radius: 7px; font: inherit; }
+.bal-resumo { background: #fff; border: 1px solid #e3e7eb; border-radius: 14px; padding: 16px 18px; margin: 0 0 18px; max-width: 720px; margin-left: auto; margin-right: auto; }
+.bal-resumo table { width: 100%; border-collapse: collapse; font-size: 1rem; }
+.bal-resumo td { padding: 8px 10px; border-bottom: 1px solid #eef1f4; } .bal-resumo td:last-child { text-align: right; white-space: nowrap; }
+.bal-resumo tr.mov td { color: #56606a; font-size: .9rem; }
+.bal-resumo tr.div td { background: #fdeceb; color: #b3261e; } .bal-resumo tr.ok td { background: #eef6e4; color: #3d7a0e; }
+.bal-resumo p { margin: 10px 0 0; }
+span.pos { color: #3d7a0e; } span.sai { color: #b36200; } b.okv { color: #3d7a0e; }

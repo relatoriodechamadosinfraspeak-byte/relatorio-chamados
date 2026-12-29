@@ -342,21 +342,108 @@
       for (let c = c1; c <= c2; c++) por(f, r, c, c === c1 ? v : "", { b: 1, sz: 14, al: "center", ...e, bd: { t: "medium", b: "medium", l: c === c1 ? "medium" : null, r: c === c2 ? "medium" : null } });
       if (c2 > c1) f.merges.push([r, c1, r, c2]);
     };
-    caixa(2, 2, 5, `CIMI - ${d.rotulo}`, { fill: COR.total, sz: 16 });
-    caixa(3, 2, 3, "ENTRADA", { fill: AZ }); caixa(3, 4, 5, "SAIDA", { fill: AZ });
-    caixa(4, 2, 3, d.entrada == null ? "não enviado" : d.entrada, { brl: 1, sz: 16 }); caixa(4, 4, 5, d.saida == null ? "não enviado" : d.saida, { brl: 1, sz: 16 });
-    caixa(5, 2, 5, "SALDO EM ESTOQUE", { fill: COR.total, sz: 15 });
-    caixa(6, 2, 5, d.saldo == null ? "não enviado" : d.saldo, { brl: 1, sz: 18 });
+    const [cA, cM, cZ] = d.balanco ? [2, 6, 10] : [2, 3, 5];
+    caixa(2, cA, cZ, `CIMI - ${d.rotulo}`, { fill: COR.total, sz: 16 });
+    caixa(3, cA, cM, "ENTRADA", { fill: AZ }); caixa(3, cM + 1, cZ, "SAIDA", { fill: AZ });
+    caixa(4, cA, cM, d.entrada == null ? "não enviado" : d.entrada, { brl: 1, sz: 16 }); caixa(4, cM + 1, cZ, d.saida == null ? "não enviado" : d.saida, { brl: 1, sz: 16 });
+    caixa(5, cA, cZ, "SALDO EM ESTOQUE", { fill: COR.total, sz: 15 });
+    caixa(6, cA, cZ, d.saldo == null ? "não enviado" : d.saldo, { brl: 1, sz: 18 });
     f.alt[2] = 24; f.alt[3] = 20; f.alt[4] = 30; f.alt[5] = 22; f.alt[6] = 40;
     f.larg[1] = 3; f.larg[2] = 20; f.larg[3] = 22; f.larg[4] = 22;
-    // mês a mês do ano
     let r = 8;
-    const cab = ["Mês", "Entrada", "Saída", "Saldo em estoque"];
-    cab.forEach((t, i) => por(f, r, 2 + i, t, { b: 1, sz: 12, al: i ? "center" : "left", fill: i ? COR.verde : COR.azulCab, cor: i ? COR.branco : null, bd: { t: "medium", b: "medium", l: i === 0 ? "medium" : "thin", r: i === 3 ? "medium" : "thin" } }));
-    d.meses.forEach((x, k) => {
+    const B = d.balanco;
+    if (!B) {
+      const cab = ["Mês", "Entrada", "Saída", "Saldo em estoque"];
+      cab.forEach((t, i) => por(f, r, 2 + i, t, { b: 1, sz: 12, al: i ? "center" : "left", fill: i ? COR.verde : COR.azulCab, cor: i ? COR.branco : null, bd: { t: "medium", b: "medium", l: i === 0 ? "medium" : "thin", r: i === 3 ? "medium" : "thin" } }));
+      d.meses.forEach((x, k) => { r++; [x.n, x.e, x.s, x.t].forEach((v, i) => por(f, r, 2 + i, v == null ? "—" : v, { sz: 12, brl: i ? 1 : 0, al: i ? "right" : "left", i: i === 0 ? 1 : 0, bd: { t: "thin", b: k === d.meses.length - 1 ? "medium" : "thin", l: i === 0 ? "medium" : "thin", r: i === 3 ? "medium" : "thin" } })); });
+      f.larg[5] = 24; return f;
+    }
+    // ----- balanço geral / do mês -----
+    const R = B.resumo, VERM = "F8D7D5", VERDE = "DDEFCB";
+    // resumo do ano (igual ao modelo: entradas, saídas, saldo e a diferença)
+    if (!B.mesSel && R.ultimo && R.informado != null) {
+      const mN = MESES_CAP[R.ultimo.mes - 1].toLowerCase();
+      const mov = Math.round((R.entradasAte - R.saidasAte) * 100) / 100, dif = Math.round((R.informado - mov) * 100) / 100;
+      const lado = dif > 0 ? "a mais" : dif < 0 ? "a menos" : "";
+      for (let c = 2; c <= 10; c++) por(f, r, c, c === 2 ? "RESUMO DO ANO" : "", { b: 1, sz: 13, al: "center", fill: COR.total, bd: { t: "medium", b: "medium", l: c === 2 ? "medium" : null, r: c === 10 ? "medium" : null } });
+      f.merges.push([r, 2, r, 10]); f.alt[r] = 21;
+      const L = [[`Total das entradas até ${mN}`, R.entradasAte], [`Total das saídas até ${mN}`, R.saidasAte], ["Entradas − saídas", mov], [`Saldo em estoque até ${mN}`, R.informado], ["Divergência", `${Math.abs(dif).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} ${lado} em estoque`]];
+      L.forEach(([t, v], k) => {
+        r++;
+        const ult = k === L.length - 1, div = ult && Math.abs(dif) > B.tol;
+        for (let c = 2; c <= 10; c++) por(f, r, c, c === 2 ? t : c === 8 ? v : "", { sz: 12, b: ult || k === 3 ? 1 : 0, brl: c === 8 && typeof v === "number" ? 1 : 0, al: c <= 7 ? "left" : "right", cor: div ? "B3261E" : null,
+          fill: ult ? (div ? VERM : VERDE) : null, bd: { t: "thin", b: ult ? "medium" : "thin", l: c === 2 ? "medium" : c === 8 ? "thin" : null, r: c === 7 ? "thin" : c === 10 ? "medium" : null } });
+        f.merges.push([r, 2, r, 7], [r, 8, r, 10]);
+      });
+      if (Math.abs(dif) > B.tol) { r++; por(f, r, 2, `Deu uma divergência de ${Math.abs(dif).toLocaleString("pt-BR", { style: "currency", currency: "BRL" })} ${lado} em estoque, possivelmente por falta de baixa ou falha no sistema de entrada e saída.`, { sz: 10, i: 1, cor: "B3261E" }); f.merges.push([r, 2, r, 10]); }
+      r += 2;
+    }
+    const Lsel = B.mesSel ? B.linhas.find((l) => l.mes === B.mesSel) : null;
+    const mU = R.ultimo ? MESES_CAP[R.ultimo.mes - 1] : "";
+    const anoD = R.primeiro ? R.primeiro.ano - 1 : "";
+    let formula = null, passos = null, divTopo = false;
+    if (Lsel) {
+      if (Lsel.ant != null) {
+        const antN = Lsel.mes === 1 ? `Dezembro/${Lsel.ano - 1}` : MESES_CAP[Lsel.mes - 2];
+        formula = ["Saldo anterior + Entrada = Subtotal · Subtotal − Saída = Saldo calculado"];
+        passos = [[`Saldo ${antN}`, Lsel.ant], ["+ Entrada do mês", Lsel.e], ["= Subtotal", Lsel.sub], ["− Saída do mês", Lsel.s], ["= Saldo calculado", Lsel.calc], ["Saldo enviado", Lsel.t], ["Divergência", Lsel.dif]];
+        divTopo = Lsel.dif != null && Math.abs(Lsel.dif) > B.tol;
+      }
+    } else if (R.inicial != null) {
+      formula = ["Saldo anterior + Entradas − Saídas = Saldo calculado → comparado com o saldo enviado"];
+      passos = [[`Saldo Dezembro/${anoD} (saldo inicial)`, R.inicial], ["+ Entradas do período", R.entradasAte], ["− Saídas do período", R.saidasAte], [`= Saldo calculado em ${mU}`, R.calcFinal], [`Saldo enviado em ${mU}`, R.informado], ["Divergência", R.dif]];
+      divTopo = R.dif != null && Math.abs(R.dif) > B.tol;
+    }
+    if (passos) {
+      for (let c = 2; c <= 10; c++) por(f, r, c, c === 2 ? (Lsel ? "BALANÇO DO MÊS" : "BALANÇO GERAL") : "", { b: 1, sz: 13, al: "center", fill: COR.total, bd: { t: "medium", b: "medium", l: c === 2 ? "medium" : null, r: c === 10 ? "medium" : null } });
+      f.merges.push([r, 2, r, 10]); f.alt[r] = 21;
+      formula.forEach((t, k) => { r++; for (let c = 2; c <= 10; c++) por(f, r, c, c === 2 ? t : "", { sz: k ? 11 : 12, b: k ? 0 : 1, al: "center", fill: "EEF2F7", bd: { l: c === 2 ? "medium" : null, r: c === 10 ? "medium" : null, t: k ? null : "thin" } }); f.merges.push([r, 2, r, 10]); f.alt[r] = 19; });
+      passos.forEach(([t, val], k) => {
+        r++;
+        const ult = k === passos.length - 1, div = ult && divTopo;
+        const dest = k === 0 || /^= Saldo calculado/.test(t);
+        for (let c = 2; c <= 10; c++) {
+          const ehRot = c <= 7;
+          por(f, r, c, c === 2 ? t : c === 8 ? (val == null ? "—" : val) : "", { sz: 12, b: ult || dest ? 1 : 0, brl: c === 8 ? 1 : 0, al: ehRot ? "left" : "right",
+            fill: ult ? (div ? VERM : VERDE) : dest ? "E8EDF4" : null, bd: { t: "thin", b: ult ? "medium" : "thin", l: c === 2 ? "medium" : c === 8 ? "thin" : null, r: c === 7 || c === 10 ? (c === 10 ? "medium" : "thin") : null } });
+        }
+        f.merges.push([r, 2, r, 7], [r, 8, r, 10]);
+      });
       r++;
-      [x.n, x.e, x.s, x.t].forEach((v, i) => por(f, r, 2 + i, v == null ? "—" : v, { sz: 12, brl: i ? 1 : 0, al: i ? "right" : "left", i: i === 0 ? 1 : 0, bd: { t: "thin", b: k === d.meses.length - 1 ? "medium" : "thin", l: i === 0 ? "medium" : "thin", r: i === 3 ? "medium" : "thin" } }));
+      por(f, r, 2, divTopo ? (Lsel ? "⚠ Possível divergência: o saldo enviado não bate com saldo anterior + entrada − saída." : `⚠ Possível divergência em ${R.nDiv} mês(es): o saldo enviado no mês não bate com saldo anterior + entrada − saída. Veja o mês a mês.`) : "✔ Os saldos enviados batem com o saldo calculado.",
+        { sz: 10, i: 1, cor: divTopo ? "B3261E" : "3D7A0E" });
+      f.merges.push([r, 2, r, 10]);
+      r += 2;
+    }
+    // ----- mês a mês com conferência -----
+    for (let c = 2; c <= 10; c++) por(f, r, c, c === 2 ? "MOVIMENTO DO ESTOQUE MÊS A MÊS" : "", { b: 1, sz: 13, al: "center", fill: COR.total, bd: { t: "medium", b: "medium", l: c === 2 ? "medium" : null, r: c === 10 ? "medium" : null } });
+    f.merges.push([r, 2, r, 10]); f.alt[r] = 21; r++;
+    // colunas: Mês | Saldo anterior | Entrou | Saiu | Restou | Saldo enviado (2 col) | Divergência (2 col)
+    const cab = [["Mês", 2, 2], ["Saldo anterior", 3, 3], ["+ Entrou", 4, 4], ["− Saiu", 5, 5], ["= Restou (calculado)", 6, 7], ["Saldo enviado", 8, 8], ["Possível divergência", 9, 10]];
+    const cel = (rr, [c1, c2], v, e) => { for (let c = c1; c <= c2; c++) por(f, rr, c, c === c1 ? v : "", { ...e, bd: { ...e.bd, l: c === c1 ? e.bd.l : null, r: c === c2 ? e.bd.r : null } }); if (c2 > c1) f.merges.push([rr, c1, rr, c2]); };
+    cab.forEach(([t, c1, c2], i) => cel(r, [c1, c2], t, { b: 1, sz: 11, al: i ? "center" : "left", fill: i ? COR.verde : COR.azulCab, cor: i ? COR.branco : null, bd: { t: "medium", b: "medium", l: i === 0 ? "medium" : "thin", r: i === cab.length - 1 ? "medium" : "thin" } }));
+    f.alt[r] = 22;
+    B.linhas.forEach((x, k) => {
+      r++;
+      const div = x.dif != null && Math.abs(x.dif) > B.tol, sel = B.mesSel === x.mes;
+      const vals = [x.n, x.ant, x.e, x.s, x.calc, x.t, x.dif == null ? (x.obs[0] || "—") : div ? x.dif : "confere"];
+      cab.forEach(([, c1, c2], i) => {
+        const v = vals[i];
+        cel(r, [c1, c2], v == null ? "—" : v, { sz: 11, b: i === 5 || (i === 6 && div) ? 1 : 0, brl: typeof v === "number" ? 1 : 0, al: i === 0 ? "left" : i === 6 && !div ? "center" : "right",
+          cor: i === 6 ? (div ? "B3261E" : "3D7A0E") : i === 2 ? "3D7A0E" : i === 3 ? "B36200" : null, fill: i === 6 && div ? VERM : sel ? "FFF2CC" : null,
+          bd: { t: "thin", b: k === B.linhas.length - 1 ? "medium" : "thin", l: i === 0 ? "medium" : "thin", r: i === 6 ? "medium" : "thin" } });
+      });
     });
+    r++;
+    const tot = ["TOTAL", R.inicial == null ? "" : R.inicial, R.entradas, R.saidas, "", R.informado == null ? "" : R.informado, R.somaDif];
+    cab.forEach(([, c1, c2], i) => cel(r, [c1, c2], tot[i], { b: 1, sz: 11, brl: typeof tot[i] === "number" ? 1 : 0, al: i === 0 ? "left" : "right", cor: i === 6 && R.nDiv ? "B3261E" : null, fill: COR.total, bd: { t: "medium", b: "medium", l: i === 0 ? "medium" : "thin", r: i === 6 ? "medium" : "thin" } }));
+    // ----- pontos a verificar -----
+    if (B.pontos && B.pontos.length) {
+      r += 2;
+      por(f, r, 2, "PONTOS A VERIFICAR", { b: 1, sz: 12, cor: "14284B" });
+      B.pontos.slice(0, 25).forEach((p) => { r++; por(f, r, 2, `${p.nivel === "alerta" ? "⚠" : "•"} ${p.n}: ${p.txt}`, { sz: 10, cor: p.nivel === "alerta" ? "8C1D16" : "4B5560" }); f.merges.push([r, 2, r, 10]); });
+    }
+    f.larg = { 1: 3, 2: 12, 3: 15, 4: 15, 5: 16, 6: 16, 7: 17, 8: 16, 9: 15, 10: 13 };
     f.larg[5] = 24;
     return f;
   }
@@ -488,7 +575,7 @@
     if (typeof v === "number" && e.brl) return v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }).replace(/\u00a0/g, " ");
     if (typeof v === "number") return e.pct ? (v * 100).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + "%" : String(v);
     // caracteres fora do padrão da fonte viram a letra sem acento
-    return String(v == null ? "" : v).replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, "-").replace(/\s+/g, " ").trim()
+    return String(v == null ? "" : v).replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—−]/g, "-").replace(/⚠\uFE0F?/g, "(!)").replace(/✔/g, "OK").replace(/≠/g, "<>").replace(/→/g, "->").replace(/\s+/g, " ").trim()
       .replace(/[^\x20-\x7E -ÿ]/g, (ch) => ch.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\x20-\x7E]/g, ""));
   };
 
